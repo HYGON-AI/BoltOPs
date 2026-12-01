@@ -191,6 +191,8 @@ from boltops.generic.triton.attn_res import attn_res as triton_impl
 | Gemm/AwqGemm family                                                                  | `gemm_a16w16` `gemm_a32w32` `gemm_a8w8` `gemm_a8w8_blockscale` `gemm_a16w4` `gemm_w4a4` `batched_gemm_bf16` `batched_gemm_a16w4`                                            | Triton ✅ Gluon ✅ (FP8 blockscale) TileLang ❌ | Triton @xukang @duyubo                 | Triton                                  | [docs](docs/gemm.md)                                                                                                                                                        |
 | DeepGemm family                                                                      |                                                                                                                                                                                                                                                          |                       | Triton @zhenxin Tilelang @zhouweiwang  |                                         |                                                                                                                                                                                |
 
+[BW1100 MoE routing and grouped GELU quantization](docs/ops/generic/bw1100_moe.md) — `moe_finalize_routing`, `moe_init_routing`, `group_matmul_gelu_quant`.
+
 ## Layout
 
 ```text

@@ -59,6 +59,16 @@ def fused_mamba_state_scatter_with_mask(
     return impl(dst, src, dst_indices_raw, step_indices_raw)
 
 
+_MOE_SUBMODULES = {
+    "build_src_to_dst": "moe_finalize_routing",
+    "group_matmul_gelu_quant": "group_matmul_gelu_quant",
+    "group_matmul_gelu_quant_fp8": "group_matmul_gelu_quant",
+    "group_matmul_gelu_quant_int8": "group_matmul_gelu_quant",
+    "moe_finalize_routing": "moe_finalize_routing",
+    "moe_init_routing": "moe_init_routing",
+}
+
+
 _CAUSAL_CONV1D_EXPORTS = frozenset(
     {
         "causal_conv1d_fn",
@@ -68,7 +78,7 @@ _CAUSAL_CONV1D_EXPORTS = frozenset(
 
 
 def __getattr__(name: str):
-    """Lazily re-export the causal_conv1d entry points.
+    """Lazily re-export causal_conv1d and MoE entry points.
 
     ``boltops.generic.triton.causal_conv1d`` already exposes these names with
     their real signatures; this keeps ``boltops.generic`` importable without
@@ -79,6 +89,11 @@ def __getattr__(name: str):
 
         mod = importlib.import_module("boltops.generic.triton.causal_conv1d")
         return getattr(mod, name)
+    if name in _MOE_SUBMODULES:
+        import importlib
+
+        mod = importlib.import_module(f"boltops.generic.triton.{_MOE_SUBMODULES[name]}")
+        return getattr(mod, name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
@@ -88,4 +103,5 @@ __all__ = [
     "causal_conv1d_update",
     "fused_mamba_state_scatter_with_mask",
     "hc_combine_norm",
+    *_MOE_SUBMODULES,
 ]
