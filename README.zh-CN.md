@@ -198,7 +198,8 @@ boltops/
     kda/             # FLA/KDA 系列（Triton @liji）
     gdn/             # FLA/GDN 系列（Triton @huangteng）
     common/          # FLA 各子系列共用 helper
-  <op>/              # 每个算子一个目录
+  generic/           # 通用小算子
+  <category>/        # 每个算子大类一个目录
     __init__.py      # 公开接口 + 出厂后端分流（lazy-import）
     triton/          # Triton 实现（含 configs）
     tilelang/        # TileLang 实现（预留）
@@ -214,6 +215,9 @@ build_wheel.sh       # 打 wheel
 ```
 
 ## 开发
+
+新增算子、扩展接口或增加后端前，请阅读[贡献与提交规范](CONTRIBUTING.md)，
+并按 [PR 模板](.github/pull_request_template.md) 填写提交说明。
 
 1. **关于 BoltOPs 算子的定位**
    由于是 DSL 语言开发的算子库，我们一定是在保证通用性的基础上去追求特定 size 下的性能，这是开发初衷。当然，具体到某一个算子，针对特定 size 或场景，可以由不同 kernel + DSL语言 混合实现以追求极致性能优化。
@@ -241,7 +245,7 @@ pytest test --bench -s       # 正确性 + 真实模型尺寸性能
 ```
 
 5. **optest**
-  `optest` 是 CI 使用的统一算子测试入口，一次运行覆盖正确性（pytest 跑 `test/`）和性能（`scripts/run_operator_benchmarks.py`）：
+  测试复用已有 pytest / optest 体系。本地可通过 `optest` 统一运行正确性（pytest 跑 `test/`）和性能（`scripts/run_operator_benchmarks.py`）：
 
 ```bash
 pip install optest -i http://10.16.1.201:9929/nightly/dtk2604/+simple/ --trusted-host 10.16.1.201  --force-reinstall
@@ -254,10 +258,12 @@ optest --display                                            # 用最新结果生
 
   结果写入 `/op_test_output/boltops/<branch>_<commit>_<timestamp>/`
   （`.optest-results.json` + 各 kernel 的 CSV），日志在 `/op_test_log/boltops/`。
-  CI（`performance:optest`）对每个进入 `main` 的 MR 运行同一入口
-  （`--test_mode per`），并用 `ci_script/optest_to_junit.py` 把结果转成
-  JUnit；正确性套件存在存量失败，acc 暂不作为门禁（修复后可升级为
-  `--test_mode all`）。
+  当前 GitHub CI 在安装后的 wheel 环境通过 pytest 执行默认正确性用例，
+  通过后再运行 optest 性能入口（`--test_mode per`），报告转换工具为
+  `scripts/ci/optest_to_junit.py`。默认覆盖不含 slow 网格。外部 fork PR
+  需由具有仓库 Triage 或更高权限的协作者添加 `ready hcu` 标签批准，
+  每次提交新 SHA 后需重新批准。工作流与批准规则见 [CI 说明](docs/ci/README.md)；
+  GitLab 以目标分支实际配置为准。
   新增性能测例：在 `test/` 下正常写 `@pytest.mark.bench` 单测即可
   （不需要任何 perf 专属代码、不需要注册——perf 入口
   `scripts/run_operator_benchmarks.py` 自动发现）。运行时收集层
@@ -269,9 +275,9 @@ optest --display                                            # 用最新结果生
 
 **新算子：**
 
-1. 新建 `boltops/<op>/`，在 `triton/` 与 `tilelang/` 实现；`test/test_<op>.py` 写正确性，`@pytest.mark.bench` 写模型尺寸测速，用 `--bench` 比出最优。
-2. 公开签名优先对齐 vLLM / SGLang（或 HIPC / CUDA C）；在 `boltops/<op>/__init__.py` 写出厂后端分流并导出。
-3. 在 `boltops/__init__.py` 再导出，并补 `docs/ops/`。
+1. 优先复用已有算子大类，通用小算子放入 `boltops/generic/`，只有新增大类时才创建独立顶层目录。在对应大类的 `triton/` 或 `tilelang/` 下实现，无需同时提供两个后端；在 `test/` 下补用例，复用已有 pytest / optest 测试体系（optest 模式为 `acc` / `per` / `all`）验证，性能用例使用 `@pytest.mark.bench` 和 `time_ms` fixture。
+2. 公开签名优先对齐 vLLM / SGLang（或 HIPC / CUDA C）；在 `boltops/<category>/__init__.py` 写出厂后端分流并导出。
+3. 仅从对应算子子包导出，根包 `boltops` 只暴露版本信息。补充 `docs/ops/` 和算子列表；新增子包及运行时资源需登记到 `pyproject.toml`。
 
 ## 许可证
 

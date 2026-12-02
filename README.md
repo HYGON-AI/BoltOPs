@@ -199,7 +199,8 @@ boltops/
     kda/             # FLA/KDA family (Triton @liji)
     gdn/             # FLA/GDN family (Triton @huangteng)
     common/          # helpers shared by FLA sub-families
-  <op>/              # one directory per op
+  generic/           # small generic operators
+  <category>/        # one directory per operator category
     __init__.py      # public signature + ship-time backend (lazy-import)
     triton/          # Triton impl (incl. configs)
     tilelang/        # TileLang impl (placeholder)
@@ -215,6 +216,10 @@ build_wheel.sh       # build wheel
 ```
 
 ## Development
+
+For new operators, API extensions, and backend changes, follow the
+[contribution and submission guide](CONTRIBUTING.md) (Chinese), and fill in the
+[PR template](.github/pull_request_template.md).
 
 1. **Positioning of BoltOPs operators**
    As a DSL-built operator library, we pursue performance on specific sizes **on top of generality** — that is the design intent. For a given op, different kernels + DSLs(mix) may target specific sizes or scenarios when chasing peak performance.
@@ -242,7 +247,7 @@ pytest test --bench -s       # correctness + real model-size performance
 ```
 
 5. **optest**
-  `optest` is the unified operator test entry used by CI; one run covers accuracy (pytest over `test/`) and performance (`scripts/run_operator_benchmarks.py`):
+  Reuse the existing pytest / optest test framework. Locally, `optest` provides accuracy (pytest over `test/`) and performance (`scripts/run_operator_benchmarks.py`) entry points:
 
 ```bash
 pip install optest -i http://10.16.1.201:9929/nightly/dtk2604/+simple/ --trusted-host 10.16.1.201  --force-reinstall
@@ -255,10 +260,13 @@ optest --display                                            # HTML report from l
 
   Results land in `/op_test_output/boltops/<branch>_<commit>_<timestamp>/`
   (`.optest-results.json` + per-kernel CSVs) with logs under `/op_test_log/boltops/`.
-  CI (`performance:optest`) runs the same entry (`--test_mode per`) for every
-  MR into `main` and converts the results to JUnit via
-  `ci_script/optest_to_junit.py`; the accuracy suite still has pre-existing
-  failures, so acc is not gated yet (upgrade to `--test_mode all` once fixed).
+  GitHub CI runs default correctness tests via pytest against the installed
+  wheel, then runs performance with optest (`--test_mode per`) after correctness
+  passes. Reports are converted via `scripts/ci/optest_to_junit.py`. Default
+  coverage excludes slow grids. External fork PRs need a collaborator with
+  Triage or higher permissions to approve each new commit SHA using the
+  `ready hcu` label. See [CI details](docs/ci/README.md) for the current workflow
+  and approval rules; GitLab jobs follow their target branch configuration.
   To add a performance test, write a normal `@pytest.mark.bench` test
   under `test/` -- no perf-specific code, no registration: the perf
   entry (`scripts/run_operator_benchmarks.py`) discovers it
@@ -273,9 +281,9 @@ optest --display                                            # HTML report from l
 
 **Adding a new op:**
 
-1. Create `boltops/<op>/` with `triton/` and `tilelang/` impls; put correctness in `test/test_<op>.py` and model-size benches under `@pytest.mark.bench`, then use `--bench` to pick the winner.
-2. Prefer public signatures aligned with vLLM / SGLang (or HIPC / CUDA C); wire ship-time backend selection in `boltops/<op>/__init__.py` and export.
-3. Re-export from `boltops/__init__.py` and add `docs/ops/`.
+1. Reuse an existing operator category; put small generic operators under `boltops/generic/`. Create a separate top-level directory only for a new category. Implement in `triton/` or `tilelang/` (both are not required), and add tests under `test/` using the existing pytest / optest framework (`acc` / `per` / `all` for optest); model-size benches use `@pytest.mark.bench` and `time_ms`.
+2. Prefer public signatures aligned with vLLM / SGLang (or HIPC / CUDA C); wire ship-time backend selection in `boltops/<category>/__init__.py` and export.
+3. Export from the operator subpackage only; the root `boltops` package exposes version information. Add `docs/ops/`, update the operator tables, and register new packages and runtime resources in `pyproject.toml`.
 
 ## License
 
