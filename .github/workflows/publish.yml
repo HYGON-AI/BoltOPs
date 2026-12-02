@@ -5,6 +5,15 @@ name: BoltOPs Publish
 on:
   push:
     branches: [release/0.1.0]
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+      - 'mkdocs.yml'
+      - 'LICENSE'
+      - 'LICENSE.*'
+      - '.github/CODEOWNERS'
+      - '.github/ISSUE_TEMPLATE/**'
+      - '.github/PULL_REQUEST_TEMPLATE*'
   workflow_dispatch:
 
 permissions:
