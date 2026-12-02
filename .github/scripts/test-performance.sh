@@ -5,7 +5,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 shopt -s nullglob
 wheels=("${WHEEL_OUTPUT}"/*.whl)
 test "${#wheels[@]}" -eq 1
-python -m pip install --force-reinstall --no-deps "${wheels[0]}"
+"$PYTHON" -m pip install --force-reinstall --no-deps "${wheels[0]}"
 git checkout -B "${OPTEST_RUN_BRANCH}"
 
 touch "${CI_WORK_DIR}/optest-start"
@@ -45,7 +45,7 @@ if [ -d /op_test_log/boltops ]; then
 fi
 
 report_rc=0
-python scripts/ci/optest_to_junit.py "${CI_PROJECT_DIR}" "${RUNNER_TAG}_dtk${DTK_VER}_py${PYTHON_VERSION}_torch${TORCH_VERSION}" \
+"$PYTHON" scripts/ci/optest_to_junit.py "${CI_PROJECT_DIR}" "${RUNNER_TAG}_dtk${DTK_VER}_py${PYTHON_VERSION}_torch${TORCH_VERSION}" \
   "${results_file}" || report_rc=$?
 echo "optest exit=${optest_rc}; report exit=${report_rc}" | tee -a "${artifact_dir}/collection.log"
 if [ "${optest_rc}" -ne 0 ] || [ "${report_rc}" -ne 0 ]; then
@@ -53,7 +53,7 @@ if [ "${optest_rc}" -ne 0 ] || [ "${report_rc}" -ne 0 ]; then
   log_count=0
   while IFS= read -r -d '' log_file; do
     echo "===== Failure context: ${log_file} ====="
-    python scripts/ci/optest_to_junit.py --error-context "${log_file}"
+    "$PYTHON" scripts/ci/optest_to_junit.py --error-context "${log_file}"
     log_count=$((log_count + 1))
     if [ "${log_count}" -ge 10 ]; then
       break

@@ -1,218 +1,111 @@
 # Copyright (c) 2026 Hygon Information Technology Co., Ltd.
 # SPDX-License-Identifier: MIT
+#
+# Security prerequisite for public repos with self-hosted runners:
+# Settings -> Actions -> General -> Fork pull request workflows from outside collaborators:
+# select "Require approval for all external contributors".
 name: BoltOPs CI
+
 on:
-  pull_request_target:
-    branches:
-    - release/0.1.0
-    types:
-    - opened
-    - synchronize
-    - reopened
-    - ready_for_review
-    - labeled
-    - unlabeled
-  push:
-    branches:
-    - release/0.1.0
+  pull_request:
+    branches: [release/0.1.0]
   workflow_dispatch:
-    inputs:
-      dtk_version:
-        description: DTK version
-        type: choice
-        default: '26.10'
-        options:
-        - '26.04'
-        - '26.10'
-      py_version:
-        description: Python version
-        type: choice
-        default: '3.12'
-        options:
-        - '3.10'
-        - '3.12'
-      commit:
-        description: Full commit SHA (leave blank to build the selected branch or tag)
-        type: string
+
 permissions:
   contents: read
+
 concurrency:
-  group: boltops-ci-${{ (github.event_name == 'workflow_dispatch' || (github.event.label && github.event.label.name != 'ready hcu')) && github.run_id || github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request_target' }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  authorize-ci:
-    if: >-
-      ${{ github.event_name != 'workflow_dispatch' &&
-          (!github.event.label || github.event.label.name == 'ready hcu') }}
+  changes:
+    name: Detect code changes
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      pull-requests: write
-      statuses: write
+      pull-requests: read
+    outputs:
+      code_changed: ${{ steps.filter.outputs.code_changed }}
     steps:
-    - name: Require approval for this fork PR commit
-      if: github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.full_name != github.repository
-      uses: actions/github-script@v7
-      env:
-        HCU_APPROVAL_LABEL: ready hcu
-      with:
-        script: |
-          const { owner, repo } = context.repo;
-          const number = context.payload.pull_request.number;
-          const sha = context.payload.pull_request.head.sha;
-          const label = process.env.HCU_APPROVAL_LABEL;
-          const statusContext = `hcu-approval/pr-${number}`;
-          const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number: number });
-          if (pr.state !== 'open' || pr.head.sha !== sha) {
-            throw new Error('PR head changed or PR closed. This run cannot use internal runners.');
-          }
-          if (!pr.labels.some(item => item.name === label)) {
-            throw new Error(`Review commit ${sha} and apply ${label} to approve this commit.`);
-          }
-          const events = await github.paginate(github.rest.issues.listEvents, {
-            owner, repo, issue_number: number, per_page: 100,
-          });
-          const last = events.filter(item =>
-            ['labeled', 'unlabeled'].includes(item.event) && item.label?.name === label
-          ).sort((a, b) => b.id - a.id)[0];
-          if (!last || last.event !== 'labeled' || !last.actor?.login) {
-            throw new Error('Cannot verify who applied the active approval label.');
-          }
-          const { data: collaborator } = await github.rest.repos.getCollaboratorPermissionLevel({
-            owner, repo, username: last.actor.login,
-          });
-          if (!collaborator.user?.permissions?.triage &&
-              !['triage', 'write', 'maintain', 'admin'].includes(collaborator.permission)) {
-            throw new Error('The approval label must be applied by a repository collaborator with at least triage access.');
-          }
-          // Bind approval to both the exact head SHA and this application of the label.
-          const marker = `label-event:${last.id}`;
-          if (context.payload.action === 'labeled' && context.payload.label?.name === label &&
-              context.payload.sender.login === last.actor.login) {
-            await github.rest.repos.createCommitStatus({
-              owner, repo, sha, context: statusContext, state: 'success',
-              description: marker,
-              target_url: `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`,
-            });
-          }
-          const statuses = await github.paginate(github.rest.repos.listCommitStatusesForRef, {
-            owner, repo, ref: sha, per_page: 100,
-          });
-          const approval = statuses.filter(item => item.context === statusContext)
-            .sort((a, b) => b.id - a.id)[0];
-          if (!approval || approval.state !== 'success' || approval.description !== marker ||
-              approval.creator?.login !== 'github-actions[bot]') {
-            if (context.payload.action === 'synchronize') {
-              // Recheck before changing labels: an old queued run must not touch a new head.
-              const { data: current } = await github.rest.pulls.get({ owner, repo, pull_number: number });
-              if (current.head.sha === sha && current.labels.some(item => item.name === label)) {
-                try {
-                  await github.rest.issues.removeLabel({ owner, repo, issue_number: number, name: label });
-                } catch (error) {
-                  if (error.status !== 404) throw error;
-                }
-              }
-            }
-            throw new Error(`Commit ${sha} is not approved. Review it, then remove and reapply ${label}.`);
-          }
-          // Revalidate after API calls before allowing build and test jobs to proceed.
-          const { data: current } = await github.rest.pulls.get({ owner, repo, pull_number: number });
-          if (current.state !== 'open' || current.head.sha !== sha ||
-              !current.labels.some(item => item.name === label)) {
-            throw new Error('Approval was revoked or the PR head changed.');
-          }
-          core.info(`PR #${number} commit ${sha} approved by ${last.actor.login}.`);
-    - name: Confirm authorization
-      run: echo "CI may proceed."
-  validate-manual:
-    if: ${{ github.event_name == 'workflow_dispatch' }}
-    runs-on: hygon-cpu
-    steps:
-    - name: Validate manual build inputs
-      shell: bash
-      env:
-        DTK_VERSION: ${{ inputs.dtk_version }}
-        PYTHON_VERSION: ${{ inputs.py_version }}
-        SOURCE_SHA: ${{ inputs.commit || github.sha }}
-      run: |
-        case "${DTK_VERSION}/${PYTHON_VERSION}" in
-          26.04/3.10|26.04/3.12|26.10/3.12) ;;
-          *)
-            echo "Unsupported build combination: DTK ${DTK_VERSION}, Python ${PYTHON_VERSION}." >&2
-            exit 1
-            ;;
-        esac
-        if [[ ! "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
-          echo "Enter the full 40-character commit SHA, or leave commit blank." >&2
-          exit 1
-        fi
-  build-manual:
-    if: ${{ github.event_name == 'workflow_dispatch' }}
-    needs: validate-manual
-    name: Build DTK${{ inputs.dtk_version }} (py${{ inputs.py_version }})
+      - name: Checkout CI scripts
+        if: ${{ github.event_name == 'pull_request' }}
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - name: Classify changed files
+        id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" != pull_request ]]; then
+            echo "code_changed=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          code_changed=$(
+            gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files?per_page=100" --jq '.[].filename' \
+              | python3 .github/scripts/detect-changes.py
+          )
+          if [[ "$code_changed" == false ]]; then
+            echo "::notice::Docs-only PR detected; skipping build and HCU test jobs."
+          fi
+          echo "code_changed=$code_changed" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: ${{ matrix.name }}
+    needs: changes
+    if: ${{ needs.changes.outputs.code_changed == 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: DTK 26.04 / py3.10 / torch 2.11.0
+            dtk_version: '26.04'
+            dtk_ver: '2604'
+            py_version: '3.10'
+            numpy_version: '1.25.2'
+            torch_version: '2.11.0'
+            run_tests: true
+            run_performance: true
+          - name: DTK 26.10 / py3.12 / torch 2.13.0
+            dtk_version: '26.10'
+            dtk_ver: '2610'
+            py_version: '3.12'
+            numpy_version: '1.26.4'
+            torch_version: '2.13.0'
+            run_tests: true
+            run_performance: true
     uses: ./.github/workflows/_build-test-wheel.yml
     with:
-      dtk_version: ${{ inputs.dtk_version }}
-      dtk_ver: ${{ inputs.dtk_version == '26.04' && '2604' || '2610' }}
-      source_sha: ${{ inputs.commit || github.sha }}
-      py_version: ${{ inputs.py_version }}
-      run_tests: false
-  build2604:
-    needs: authorize-ci
-    name: DTK2604 (py3.10)
-    uses: ./.github/workflows/_build-test-wheel.yml
-    with:
-      dtk_version: '26.04'
-      dtk_ver: '2604'
-      source_sha: ${{ github.event.pull_request.head.sha || github.sha }}
-      py_version: '3.10'
-      torch_version: '2.11.0'
-      run_tests: true
-  build2610:
-    needs: authorize-ci
-    name: DTK2610 (py3.12)
-    uses: ./.github/workflows/_build-test-wheel.yml
-    with:
-      dtk_version: '26.10'
-      dtk_ver: '2610'
-      source_sha: ${{ github.event.pull_request.head.sha || github.sha }}
-      py_version: '3.12'
-      torch_version: '2.13.0'
-      run_tests: true
-  publish-2604:
-    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/release/0.1.0' }}
-    needs:
-    - build2604
-    uses: ./.github/workflows/_publish.yml
-    with:
-      dtk_version: '26.04'
-      dtk_ver: '2604'
-    secrets:
-      PYPI_PASSWORD: ${{ secrets.PYPI_PASSWORD }}
-  publish-2610:
-    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/release/0.1.0' }}
-    needs:
-    - build2610
-    uses: ./.github/workflows/_publish.yml
-    with:
-      dtk_version: '26.10'
-      dtk_ver: '2610'
-    secrets:
-      PYPI_PASSWORD: ${{ secrets.PYPI_PASSWORD }}
+      dtk_version: ${{ matrix.dtk_version }}
+      dtk_ver: ${{ matrix.dtk_ver }}
+      py_version: ${{ matrix.py_version }}
+      numpy_version: ${{ matrix.numpy_version }}
+      torch_version: ${{ matrix.torch_version }}
+      run_tests: ${{ matrix.run_tests }}
+      run_performance: ${{ matrix.run_performance }}
+
   ci-result:
-    name: ${{ github.event.label && github.event.label.name != 'ready hcu' && 'Ignored label change' || 'ci-result' }}
-    if: ${{ always() && github.event_name != 'workflow_dispatch' && (!github.event.label || github.event.label.name == 'ready hcu') }}
-    needs:
-    - build2604
-    - build2610
+    name: ci-result
+    if: ${{ !cancelled() }}
+    needs: [changes, build]
     runs-on: hygon-cpu
     env:
-      BUILD_2604: ${{ needs.build2604.result }}
-      BUILD_2610: ${{ needs.build2610.result }}
+      CODE_CHANGED: ${{ needs.changes.outputs.code_changed }}
+      BUILD_RESULT: ${{ needs.build.result }}
     steps:
-    - name: Require completed CI jobs
-      shell: bash
-      run: |
-        set -euo pipefail
-        test "$BUILD_2604" = success
-        test "$BUILD_2610" = success
+      - name: Summarize and require completed CI jobs
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$CODE_CHANGED" != true ]]; then
+            echo "Docs-only change detected — build & HCU tests skipped." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "Build & test matrix result: \`${BUILD_RESULT}\`" >> "$GITHUB_STEP_SUMMARY"
+          test "$BUILD_RESULT" = success
