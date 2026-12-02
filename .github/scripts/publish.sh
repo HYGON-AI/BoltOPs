@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: MIT
 set -euo pipefail
 cd "${GITHUB_WORKSPACE:?}"
+export PYTHON="${PYTHON:-python3}"
 : "${PYPI_URL:?}" "${PYPI_PASSWORD:?Missing PYPI_PASSWORD secret}"
 dtk_version_file=/opt/dtk/.info/rocm_version
 if [[ ! -r "$dtk_version_file" ]]; then
@@ -16,16 +17,16 @@ if [[ "$installed_dtk_ver" != "${DTK_VER:?Missing expected DTK version}" ]]; the
 fi
 export DEVPI_URL="${PYPI_URL%/}/"
 export devpi_nightly_password="${PYPI_PASSWORD}"
-export PIP_INDEX_URL="${PYPI_URL%/}/nightly/dtk2604/+simple/"
+export PIP_INDEX_URL="${PYPI_URL%/}/nightly/dtk${DTK_VER}/+simple/"
 export PIP_TRUSTED_HOST
-PIP_TRUSTED_HOST=$(python -c 'import os,urllib.parse; print(urllib.parse.urlparse(os.environ["PYPI_URL"]).hostname)')
-python -m pip install ciupload
+PIP_TRUSTED_HOST=$("$PYTHON" -c 'import os,urllib.parse; print(urllib.parse.urlparse(os.environ["PYPI_URL"]).hostname)')
+"$PYTHON" -m pip install ciupload
 nightly_help=$(CIUpload NIGHTLY --help)
 if [[ "$nightly_help" != *--dtk_version* ]]; then
   echo "Installed CIUpload does not support NIGHTLY --dtk_version" >&2
   exit 1
 fi
-python - <<'PY'
+"$PYTHON" - <<'PY'
 from pathlib import Path
 import os
 import shutil
