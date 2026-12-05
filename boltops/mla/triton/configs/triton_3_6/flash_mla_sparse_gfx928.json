@@ -1,7 +1,6 @@
 {
   "metadata": {
     "triton_version": "3.6.0",
-    "device_name": "K100_AI",
     "arch": "gfx928",
     "tuning": {
       "exact_shapes": 32,

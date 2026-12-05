@@ -27,7 +27,7 @@ from boltops.step4_dsa.triton.common import (
     _choose_kv_splits,
     _clamp_auto_kv_splits,
     _config_match_score,
-    _device_name_for_config,
+    _device_arch_for_config,
     _fit_block_regions,
     _load_device_configs,
     _occupancy_dtype,
@@ -1321,14 +1321,14 @@ def _build_launch_options(config: dict[str, Any]) -> dict[str, Any]:
     )
 
 
-def _decode_config_filename(device: str) -> str:
-    """Return ``sparse_attn_decode_{device}.json``."""
-    return f"sparse_attn_decode_{device}.json"
+def _decode_config_filename(arch: str) -> str:
+    """Return ``sparse_attn_decode_{arch}.json``."""
+    return f"sparse_attn_decode_{arch}.json"
 
 
 @functools.lru_cache(maxsize=None)
-def _load_decode_device_configs(device: str) -> dict[str, Any]:
-    return _load_device_configs(_CONFIG_DIR, _decode_config_filename, device)
+def _load_decode_device_configs(arch: str) -> dict[str, Any]:
+    return _load_device_configs(_CONFIG_DIR, _decode_config_filename, arch)
 
 
 def _filter_launch_config(config: dict[str, Any], *, head_dim: int) -> dict[str, Any]:
@@ -1366,8 +1366,8 @@ def _load_sparse_attn_decode_config(
     work is represented by query batch ``s_q``, ``topk``, and ``region_size``.
     ``dtype`` is the KV-cache dtype (``bfloat16`` or ``float8_e4m3fn``), not the query.
     """
-    device_tag = _device_name_for_config()
-    data = _load_decode_device_configs(device_tag)
+    arch = _device_arch_for_config()
+    data = _load_decode_device_configs(arch)
     shape = {
         "s_q": int(query.shape[0]),
         "h_q": int(query.shape[1]),

@@ -40,7 +40,7 @@ def test_decode_config_match_rejects_unavailable_sequence_length():
 def test_decode_config_lookup_uses_shape_without_sequence_length(monkeypatch):
     from boltops.step4_dsa.triton import decode
 
-    monkeypatch.setattr(decode, "_device_name_for_config", lambda: "test")
+    monkeypatch.setattr(decode, "_device_arch_for_config", lambda: "test")
     monkeypatch.setattr(
         decode,
         "_load_decode_device_configs",
@@ -585,7 +585,7 @@ def test_sparse_decode_fp8_kv_cache_matches_ref(
 # (s_q=batch, h_q=8, h_kv=1, d=192, topk=512 (+1 current region),
 # num_splits=1, region_size=8).  The config JSON has no sequence length, so
 # context=16384 comes from the TP8 production case
-# tp8.decode.b4.ctx16384.k512.s1 (dsa-bw1100-tp8-production.jsonl).  Metadata
+# tp8.decode.b4.ctx16384.k512.s1 on gfx938.  Metadata
 # is built once by the real decode selector outside the timed region; only
 # ``triton_sparse_attention_decode`` is timed.
 

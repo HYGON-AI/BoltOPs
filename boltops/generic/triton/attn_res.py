@@ -14,7 +14,7 @@ import triton
 import triton.language as tl
 
 
-# Three static configs selected by an offline sweep on gfx938 (BW1100), using
+# Three static configs selected by an offline sweep on gfx938, using
 # the benchmark shapes in ``test/test_generic_attn_res.py``.  Keep this list
 # explicit: production calls must not pay Triton's runtime autotune cost.
 _ATTN_RES_CONFIGS = (

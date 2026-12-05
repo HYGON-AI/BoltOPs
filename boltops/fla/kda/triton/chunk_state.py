@@ -31,7 +31,7 @@ from boltops.fla.common.triton.utils import (
 )
 from .config_utils import dtype_name, get_kda_tuned_config
 
-# BW1100
+# gfx938
 _NUM_CU = 72
 
 CHUNK_STATE_CONFIGS: tuple[dict[str, int], ...] = (
@@ -67,13 +67,13 @@ def static_chunk_state_config(
     T: int | None = None,
 ) -> dict[str, int]:
     del N
-    # On BW1000_H the packed varlen launch has enough independent programs
-    # that the smaller BV32/s2 tile wins for the K/V=128 class.  Fixed length
+    # The HCU benchmarks gave the packed varlen launch enough independent
+    # programs for the smaller BV32/s2 tile to win for K/V=128. Fixed length
     # still benefits from the wider BV64 tile.  K/V=256 remains BV32/s2
     # because the wider alternatives exceed the 64 KiB LDS limit at large H.
     if K >= 256:
         # The K=256 accumulator carries four 64-column FP32 tiles.  Two
-        # software-pipeline stages exceed BW1000_H's 64 KiB LDS limit even
+        # software-pipeline stages exceed the test device's 64 KiB LDS limit even
         # with BV32, so use a single stage as the resource-safe fallback.
         return {"BV": 32, "num_warps": 2, "num_stages": 1}
     if (
@@ -120,7 +120,7 @@ def static_fused_state_output_config(n_programs: int, V: int) -> dict[str, int]:
     workgroups on one CU: once its grid exceeds a single wave it stops hiding
     latency and the narrower tile wins outright.
 
-    Measured on BW1100 (72 CU, K/V=128, T=16384), best config per ``N*H``:
+    Measured on gfx938 (72 CU, K/V=128, T=16384), best config per ``N*H``:
 
     | ``N*H`` | 16 | 24 | 32 | 40 | 48 | 64 | 72 | 96 |
     |---|---|---|---|---|---|---|---|---|
@@ -131,7 +131,7 @@ def static_fused_state_output_config(n_programs: int, V: int) -> dict[str, int]:
     performance, never correctness.
     """
     # ``num_warps=16`` beat ``num_warps=8`` on the wide ``BV=V`` tile by
-    # 1.15-1.20x across every H that lands there (T=16384, K/V=128, BW1100:
+    # 1.15-1.20x across every H that lands there (T=16384, K/V=128, gfx938:
     # H=32/48/64 all go 2.89 -> ~2.41 ms).  The chunk loop is serial in time
     # (the ``[V,K]`` accumulator has cross-chunk deps), so extra CUs don't
     # help; the only lever is to widen the workgroup so more lanes cover the

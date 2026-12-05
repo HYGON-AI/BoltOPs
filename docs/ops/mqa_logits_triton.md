@@ -1,7 +1,7 @@
 # Triton MQA Logits
 
 `boltops.mqa_logits` 提供 sparse-attention indexer 用的 **MQA 打分** kernel。
-接口对齐 hygon aiter / DeepGEMM / hipc；已迁入 **prefill** 与 **paged decode**
+接口对齐 aiter HCU / DeepGEMM / hipc；已迁入 **prefill** 与 **paged decode**
 （FP8，`kv_block_size=1` / `64`）。
 
 公共 Triton 入口：

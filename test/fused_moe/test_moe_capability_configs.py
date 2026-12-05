@@ -201,7 +201,7 @@ def test_exact_only_config_does_not_match_other_shapes(
 
 def test_tune_cli_names_exact_k_and_topk_configs():
     top, bottom = tune_moe_cli.expected_json_names(
-        device_name="bmz",
+        device_name="gfx936",
         test_type="int8_channel",
         local_e=256,
         local_n=128,
@@ -988,7 +988,7 @@ def test_folded_gemm2_phase_does_not_depend_on_router_flag(monkeypatch):
 def test_native_tuning_log_roundtrip(monkeypatch, tmp_path):
     monkeypatch.setattr(moe_config_utils, 'get_compatible_triton_config_dirs', lambda *args: [tmp_path])
     monkeypatch.setattr(moe_config_utils.arch_info, 'get_arch', lambda: 'gfx946')
-    names = tune_moe_cli.expected_json_names(device_name='sb', test_type='mxfp4',
+    names = tune_moe_cli.expected_json_names(device_name='gfx946', test_type='mxfp4',
                                             local_e=3, local_n=128, K=256, top_k=2)
     assert all(',gemm_type=dot_scaled' in name for name in names)
     log = "Test: m=3, n=128\nConfig 1: {'BLOCK_SIZE_M': 16}\n"
@@ -1153,7 +1153,7 @@ def test_mxfp8_autotune_excludes_combined_loads():
 
 
 def test_mxfp8_cli_uses_scaled_recipe_names():
-    names = tune_moe_cli.expected_json_names(device_name='nmz', test_type='mxfp8',
+    names = tune_moe_cli.expected_json_names(device_name='gfx938', test_type='mxfp8',
         local_e=256, local_n=512, K=6144, top_k=8, block_shape=(1, 32))
     assert all(',gemm_type=dot_scaled,scale_recipe=vllm-a32-b1x32-e8m0-e8m0' in name for name in names)
     assert ',is_bottom=True' in names[1]
@@ -1162,5 +1162,5 @@ def test_mxfp8_cli_uses_scaled_recipe_names():
 @pytest.mark.parametrize('block', [(1, 128), (128, 128)])
 def test_mxfp8_cli_rejects_non_native_blocks(block):
     with pytest.raises(ValueError, match='native MXFP8 requires'):
-        tune_moe_cli.expected_json_names(device_name='nmz', test_type='mxfp8',
+        tune_moe_cli.expected_json_names(device_name='gfx938', test_type='mxfp8',
             local_e=256, local_n=512, K=6144, top_k=8, block_shape=block)

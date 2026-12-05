@@ -44,15 +44,16 @@ def test_config_selection_ignores_malformed_entries(entries):
     assert _select_config({"configs": entries}, {"s_q": 4}) is None
 
 
-def test_config_loading_and_device_alias(tmp_path):
-    filename = lambda device: f"attention_{device}.json"
-    assert _load_device_configs(str(tmp_path), filename, "BW1101") == {}
-    path = tmp_path / filename("BW1100")
+def test_config_loading_by_architecture(tmp_path):
+    filename = lambda arch: f"attention_{arch}.json"
+    assert _load_device_configs(str(tmp_path), filename, "gfx938") == {}
+    path = tmp_path / filename("gfx938")
     path.write_text('{"configs": []}', encoding="utf-8")
-    assert _load_device_configs(str(tmp_path), filename, "BW1101") == {"configs": []}
+    assert _load_device_configs(str(tmp_path), filename, "gfx938") == {"configs": []}
+    assert _load_device_configs(str(tmp_path), filename, "gfx936") == {}
     for invalid in ("[1, 2]", "{invalid"):
         path.write_text(invalid, encoding="utf-8")
-        assert _load_device_configs(str(tmp_path), filename, "BW1101") == {}
+        assert _load_device_configs(str(tmp_path), filename, "gfx938") == {}
 
 
 def test_portable_launch_options_filter_consumed_fields():

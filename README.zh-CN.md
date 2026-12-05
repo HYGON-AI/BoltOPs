@@ -32,7 +32,7 @@ pip install -e ".[all]"             # Triton + TileLang
 # boltops-fused-moe-tune-cli <device_name> <test_type> [--benchmark]
 ```
 
-依赖：`torch`；跑 Triton 算子还需本机可用的 Triton（Hygon 版）。MoE 调参见
+依赖：`torch`；跑 Triton 算子还需本机可用的 Triton（HCU 版）。MoE 调参见
 `[docs/ops/fused_moe/fused_moe.md](docs/ops/fused_moe/fused_moe.md)` 与
 `[tune_moe_triton_user_guide.md](boltops/tools/fused_moe_triton_tune/tune_moe_triton_user_guide.md)`。
 

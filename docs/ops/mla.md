@@ -41,7 +41,7 @@ python scripts/run_operator_benchmarks.py --kernels triton/flash_mla_sparse
 K100_AI sparse MLA 的详细多尺寸性能记录见
 [`mla_sparse_performance.md`](mla_sparse_performance.md)。
 
-测试环境：Triton 3.6.0、HIP 6.3、BW200 UBB BW1000（gfx936）、BF16。
+测试环境：Triton 3.6.0、HIP 6.3、gfx936、BF16。
 下表为 `100 ms warmup + 500 ms repeat` 的 median；baseline 使用迁入时的
 默认配置，tuned 使用随包发布的 size-specific config。
 
@@ -52,7 +52,7 @@ K100_AI sparse MLA 的详细多尺寸性能记录见
 | 32 | 16384 | 16/1 | 2048 | 0.68560 | 0.48208 | 1.422x | 4.73 |
 | 4 | 32768 | 16/1 | 4096 | 1.34880 | 0.93360 | 1.445x | 0.61 |
 
-BW1100（gfx938）使用 Triton 3.6.0、HIP 6.3，以 `20 ms warmup + 100 ms
+gfx938使用 Triton 3.6.0、HIP 6.3，以 `20 ms warmup + 100 ms
 repeat` 完整调优后的结果如下：
 
 | S_q | S_kv | H_q/H_kv | top-k | baseline (ms) | tuned (ms) | speedup |
@@ -71,7 +71,7 @@ repeat` 完整调优后的结果如下：
 编译器和调度参数搜索后再比较最终延迟。gfx938 上的 `matrix_load` 分支只搜索
 满足 16x16 MFMA tile 约束的 `BLOCK_H/BLOCK_N` 组合。Sparse K/V 是按任意
 token index gather，不能合并成连续的 matrix load；连续的 Q 和 RoPE Q tile
-可以启用该路径。BW1100 的九个默认 shape 各有 245 个有效候选，实测最终均由
+可以启用该路径。gfx938 的九个默认 shape 各有 245 个有效候选，实测最终均由
 普通 Q load 胜出，因此正式配置保留 `USE_MATRIX_LOAD_Q=false`；其他 shape 或
 设备仍可通过调优结果选择该路径。
 
@@ -91,17 +91,16 @@ python boltops/tools/tune_flash_mla_sparse.py \
   --output /tmp/flash_mla_sparse.json
 ```
 
-上方 BW200 的四个典型 size 的调度优化最优项一致为 max-ILP off、
+上方 gfx936 的四个典型 size 的调度优化最优项一致为 max-ILP off、
 register-pressure-aware scheduling on、optimized epilogue off、BlockPingpong off。
 
-配置按 Triton major/minor、gfx arch、完整设备名定位文件，再按 dtype、关键
+配置按 Triton major/minor 和 gfx 架构直接定位文件，同架构板型共用一份配置。
+再按 dtype、关键
 shape 和可选的 `_min`/`_max` 范围匹配；多个配置同时命中时优先选择更具体、
 范围更窄的配置，未命中时自动使用安全默认值。`s_kv` 仅参与运行时索引边界
-检查。当前随包提供 BW200/gfx936 和 BW1100/gfx938 两份 Triton 3.6 配置。
+检查。当前随包提供 gfx928、gfx936 和 gfx938 的 Triton 3.6 配置。
 
-文件定位只使用产品型号，例如从 `BW200, UBB BW1000` 中取 `BW200`，不使用
-逗号后的平台描述。JSON metadata 仅保留实际 Triton 版本、完整设备名和 gfx
-arch 用于结果追溯；版本目录、文件名 slug 和 dtype 等重复信息不再保存。
+JSON metadata 记录实际 Triton 版本和 gfx 架构。
 
 溯源见 `boltops/mla/triton/SOURCE.md`。
 

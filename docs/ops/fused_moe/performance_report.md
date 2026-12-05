@@ -2,9 +2,9 @@
 
 ## 测试环境与口径
 
-| 项目 | BMZ | NMZ |
+| 项目 | gfx936 | gfx938 |
 |---|---|---|
-| 机器 / 架构 | bmz25 / gfx936 | nmz27、10.16.1.33 / gfx938 |
+| 架构 | gfx936 | gfx938 |
 | BoltOPs 复测日期 | 2026-09-10 | 历史对比：2026-09-10～2026-09-15；Qwen3.5 补测环境见对应小节 |
 | Triton | 3.6，源码 `e770cbd31c32167ac7c8177174c57f0fcb0b3ecf` | DeepSeek V4 Pro 补测使用 `2d4be5b5af2d6c3d3bae871966f1553471d7114b`，其余同左 |
 | Torch | 2.10.0 | 2.9.0 |
@@ -27,14 +27,14 @@
 | BF16 | W16A16 | 支持* | 支持*（独立 shuffle CSV） | 支持* | 强制预 Shuffle，无 non-shuffle 版本 |
 | INT8 | W8A8 channel-wise | 支持* | 支持*（独立 shuffle CSV） | 支持* | 强制预 Shuffle，无 non-shuffle 版本 |
 | FP8 | W8A8 channel-wise | 支持* | 支持*（独立 shuffle CSV） | 支持* | 强制预 Shuffle，无 non-shuffle 版本 |
-| INT8 | W8A8 block [128,128] | BMZ 两组有实测 | BMZ 两组有实测 | generic fallback 语义不匹配，不纳入 | — |
+| INT8 | W8A8 block [128,128] | gfx936 两组有实测 | gfx936 两组有实测 | generic fallback 语义不匹配，不纳入 | — |
 | FP8 | W8A8 block [128,128] | 支持* | 支持*（独立 shuffle CSV） | 当前 wheel 的 block-wise 策略不支持 | — |
 
 ASM 与 ASM Shuffle 使用独立 solution table；HIPC/MOE_C 只有预 Shuffle 口径。本报告不包含 INT4。
 
-## BMZ（BW200）
+## gfx936
 
-### BMZ 总览
+### gfx936 总览
 
 | Config | M 范围 | vs ASM 胜出 | vs ASM 平均提升 | vs ASM Shuffle 胜出 | vs ASM Shuffle 平均提升 | vs HIPC/MOE_C（预 Shuffle）胜出 | vs HIPC/MOE_C（预 Shuffle）平均提升 |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -46,7 +46,7 @@ ASM 与 ASM Shuffle 使用独立 solution table；HIPC/MOE_C 只有预 Shuffle �
 | INT8 block [128,128] / E256 / N128 / K7168 | 1～32768（17 个） | 10/17 | +4.88% | 6/17 | -1.44% | 不纳入 | 不纳入 |
 | INT8 block [128,128] / E256 / N256 / K7168 | 1～32768（17 个） | 4/17 | -1.81% | 1/17 | -10.15% | 不纳入 | 不纳入 |
 
-### BMZ 各配置逐 M 结果
+### gfx936 各配置逐 M 结果
 
 #### 1. BF16 / E128 / N384 / K4096
 
@@ -214,9 +214,9 @@ HIPC/MOE_C 不可用：`no native config`。
 | 16384 | 11139.4257 | 9894.9107 | -11.17% | 9526.2085 | -14.48% |
 | 32768 | 21427.6957 | 18831.2154 | -12.12% | 18198.4172 | -15.07% |
 
-## NMZ（BW1100）
+## gfx938
 
-### NMZ 总览
+### gfx938 总览
 
 | Config | M 范围 | vs ASM 胜出 | vs ASM 平均提升 | vs ASM Shuffle 胜出 | vs ASM Shuffle 平均提升 | vs HIPC/MOE_C（预 Shuffle）胜出 | vs HIPC/MOE_C（预 Shuffle）平均提升 |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -228,7 +228,7 @@ HIPC/MOE_C 不可用：`no native config`。
 | INT8 channel / E256 / N128 / K7168 | 1～32768（17 个） | 15/17 | +14.20% | 14/17 | +9.41% | 12/17 | +6.05% |
 | INT8 block [128,128] / E256 / N256 / K7168 | 1～1024（11 个） | 未测 | 未测 | 未测 | 未测 | 未测 | 未测 |
 
-### NMZ 各配置逐 M 结果
+### gfx938 各配置逐 M 结果
 
 
 #### 1. FP8 channel / E160 / N320 / K6144
@@ -329,7 +329,7 @@ ASM 不可用：`no native config`。
 | 16384 | 5760.0484 | 7454.1728 | +29.41% | 6953.6926 | +20.72% | 6750.6210 | +17.20% |
 | 32768 | 11943.9585 | 13965.4551 | +16.92% | 13393.3319 | +12.13% | 13004.4261 | +8.88% |
 
-#### 5. FP8 channel / E384 / N384 / K7168 / topk6（DeepSeek V4 Pro TP8，10.16.1.33）
+#### 5. FP8 channel / E384 / N384 / K7168 / topk6（DeepSeek V4 Pro TP8，gfx938）
 
 当前 Aiter wheel 对该精确 shape 均无 ASM、ASM Shuffle 和 HIPC/MOE_C
 native config，因此仅报告 BoltOPs 生产配置实测，不构造 fallback 加速比。
@@ -353,7 +353,7 @@ native config，因此仅报告 BoltOPs 生产配置实测，不构造 fallback 
 | 8192 | 5808.0749 | 不可用 | 不可用 | 不可用 |
 | 16384 | 9667.8908 | 不可用 | 不可用 | 不可用 |
 
-#### 6. FP8 channel / E384 / N768 / K7168 / topk6（DeepSeek V4 Pro TP4，NMZ27）
+#### 6. FP8 channel / E384 / N768 / K7168 / topk6（DeepSeek V4 Pro TP4，gfx938 设备 A）
 
 当前 Aiter wheel 对该精确 shape 均无 ASM、ASM Shuffle 和 HIPC/MOE_C
 native config，因此仅报告 BoltOPs 生产配置实测，不构造 fallback 加速比。
@@ -381,15 +381,15 @@ native config，因此仅报告 BoltOPs 生产配置实测，不构造 fallback 
 
 ### FP8 channel N128/N256 补充结果
 
-两组均覆盖 M=1～16384 的 16 个点。N128 的 BoltOPs 在 NMZ27、Aiter 在
-NMZ19，属于跨机器参考；N256 均在 NMZ27。
+两组均覆盖 M=1～16384 的 16 个点。N128 的 BoltOPs 在 gfx938 设备 A、Aiter 在
+gfx938 设备 B，属于跨机器参考；N256 均在 gfx938 设备 A。
 
 | Config | M 范围 | vs ASM 胜出 | vs ASM 平均提升 | vs ASM Shuffle 胜出 | vs ASM Shuffle 平均提升 | vs HIPC/MOE_C（预 Shuffle）胜出 | vs HIPC/MOE_C（预 Shuffle）平均提升 |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | FP8 channel / E256 / N128 / K7168 | 1～16384（16 个） | 16/16 | +19.48% | 16/16 | +13.18% | 13/16 | +10.84% |
 | FP8 channel / E256 / N256 / K7168 | 1～16384（16 个） | 16/16 | +119.54% | 13/16 | +114.70% | 12/16 | +29.19% |
 
-#### FP8 channel / E256 / N128 / K7168（BoltOPs：NMZ27；历史 Aiter：NMZ19）
+#### FP8 channel / E256 / N128 / K7168（BoltOPs：gfx938 设备 A；历史 Aiter：gfx938 设备 B）
 
 | M | BoltOPs (us) | ASM (us) | vs ASM | ASM Shuffle (us) | vs ASM Shuffle | HIPC/MOE_C 预 Shuffle (us) | vs HIPC/MOE_C 预 Shuffle |
 |---:|---:|---:|---:|---:|---:|---:|---:|
@@ -411,7 +411,7 @@ NMZ19，属于跨机器参考；N256 均在 NMZ27。
 | 16384 | 5915.6270 | 7120.6624 | +20.37% | 6737.8413 | +13.90% | 6415.6281 | +8.45% |
 
 
-#### FP8 channel / E256 / N256 / K7168（NMZ27）
+#### FP8 channel / E256 / N256 / K7168（gfx938 设备 A）
 
 | M | BoltOPs (us) | ASM (us) | vs ASM | ASM Shuffle (us) | vs ASM Shuffle | HIPC/MOE_C 预 Shuffle (us) | vs HIPC/MOE_C 预 Shuffle |
 |---:|---:|---:|---:|---:|---:|---:|---:|
@@ -456,7 +456,7 @@ Aiter：未重跑，未找到该 shape 的历史实测，不能给出加速比�
 
 | 项目 | 本次测试环境与口径 |
 |---|---|
-| 机器 / 架构 | nmz27 / gfx938；BMZ/gfx936 不支持 FP8，本批未训练、未测试 |
+| 机器 / 架构 | gfx938；gfx936 不支持 FP8，本批未训练、未测试 |
 | BoltOPs 计时源码 | `9781e50c` 加本批调优器修复（同步前提交 `ee1bcce8`）；本节 128 条时间未在同步后的 `main` 上重测，不代表最新运行时代码的完整性能对比 |
 | Torch / Triton | Torch 2.11.0；源码编译的 Triton 3.6.0，`cdf6827b53b1a59104da41a1bfc7736134b13a2e` |
 | LLVM | `96fd797af621f19f2ce33dae35027dce185d1bb8` |
@@ -569,17 +569,17 @@ CSV 区分 `arch`、E/N/K/topk、`indtype`、`quant_type` 和 block shape，`sol
 | 本批 Qwen3.5 配置 | 8 组均完整覆盖 16 个 M，Gemm1/Gemm2 BM 一致；128 条 CSV 无重复键且 dtype、量化方式、shape 匹配 |
 | 本批数值复核（同步前） | 8 组 × M={1,8,128,8192,16384}，40 次通过：全输出有限；每次最多抽 8 行与参考比较，平均绝对误差/参考平均绝对值 <5%，不是全元素误差保证 |
 | 本批 Graph 独立回放（同步前） | 8 组 × M={8192,16384}，16 次通过；数值复核和回放均使用同步前提交候选源码与已保存 JSON |
-| 本批工具/配置回归 | NMZ 186 passed，包含继承多卡分组、SIGTERM 真实子进程回收和强制结束回退；大 M 调度 smoke 通过（内层单候选验证调度，非再次完整 autotune） |
-| 同步最新 main 后的工具/配置回归 | 基于 `27c0c0ab`，NMZ 243 passed；保留最新普通/MX 搜索空间，新增分片调度兼容检查 |
+| 本批工具/配置回归 | gfx938 186 passed，包含继承多卡分组、SIGTERM 真实子进程回收和强制结束回退；大 M 调度 smoke 通过（内层单候选验证调度，非再次完整 autotune） |
+| 同步最新 main 后的工具/配置回归 | 基于 `27c0c0ab`，gfx938 243 passed；保留最新普通/MX 搜索空间，新增分片调度兼容检查 |
 | 同步最新 main 后的数值抽检 | FP8 channel E256/N256/K2048 和 FP8 block E512/N1024/K4096，各检查 M={1,8,128,8192,16384}，共 10 次通过；沿用上述全输出有限、抽样行平均误差 <5% 的口径 |
-| 历史配置相关回归 | BMZ 40 passed；NMZ 40 passed（非本批复跑） |
-| 历史 fused-MoE 完整测试 | BMZ 412 passed、33 skipped；NMZ 442 passed、3 skipped（非本批复跑） |
+| 历史配置相关回归 | gfx936 40 passed；gfx938 40 passed（非本批复跑） |
+| 历史 fused-MoE 完整测试 | gfx936 412 passed、33 skipped；gfx938 442 passed、3 skipped（非本批复跑） |
 
 ### `--benchmark` CLI 回归
 
 | 机器 | Shape | M 范围 | 配置加载 | 结果 |
 |---|---|---|---|---|
-| BMZ/gfx936 | BF16 E128/N192/K4096/topk8 | 1～32768（16 个） | Triton 3.6 精确配置 | 16 passed |
-| NMZ/gfx938 | FP8 channel E256/N320/K7168/topk8 | 1～32768（16 个） | Triton 3.6 精确配置 | 16 passed |
-| NMZ/gfx938（2026-11-02） | FP8 channel E256/N256/K2048/topk8，FP16 输入/输出 | 1 | 本批 Triton 3.6 精确配置 | 1 passed；公开 CLI 正确性检查及 CSV 写入通过 |
-| NMZ/gfx938（2026-11-02） | 同上；CSV 进程继承 4 运行分组及非零起始分组 | 1 | 本批 Triton 3.6 精确配置 | 重置为单分组后，Graph 测量及 CSV 写入通过（验证输出不覆盖上表的整批实测 CSV） |
+| gfx936 | BF16 E128/N192/K4096/topk8 | 1～32768（16 个） | Triton 3.6 精确配置 | 16 passed |
+| gfx938 | FP8 channel E256/N320/K7168/topk8 | 1～32768（16 个） | Triton 3.6 精确配置 | 16 passed |
+| gfx938（2026-11-02） | FP8 channel E256/N256/K2048/topk8，FP16 输入/输出 | 1 | 本批 Triton 3.6 精确配置 | 1 passed；公开 CLI 正确性检查及 CSV 写入通过 |
+| gfx938（2026-11-02） | 同上；CSV 进程继承 4 运行分组及非零起始分组 | 1 | 本批 Triton 3.6 精确配置 | 重置为单分组后，Graph 测量及 CSV 写入通过（验证输出不覆盖上表的整批实测 CSV） |

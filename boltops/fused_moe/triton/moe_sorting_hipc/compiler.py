@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """aicc JIT compiler for the fused-MoE HIPC moe_sorting kernel.
 
-Compiles Hygon ``aicc`` sources under ``moe_sorting_hipc/csrc/`` and caches the
+Compiles sources under ``moe_sorting_hipc/csrc/`` with ``aicc`` and caches the
 ``.so`` under the torch extension build root. Kept next to the kernel because
 only the Triton fused MoE path uses it.
 """
@@ -27,7 +27,7 @@ from torch.utils.cpp_extension import get_default_build_root, include_paths, lib
 from torch.utils.file_baton import FileBaton
 
 
-# Keep HIPC kernels compatible with BMZ runtimes that cannot launch v6 objects.
+# Keep HIPC kernels compatible with gfx936 runtimes that cannot launch v6 objects.
 # Use the same version in compiler flags and the extension cache identity.
 _CODE_OBJECT_VERSION = "5"
 

@@ -33,41 +33,30 @@ def _warn_config_once(issue: str, detail: str) -> None:
     )
 
 
-def _slug(value: str) -> str:
-    return re.sub(r"[^a-zA-Z0-9._-]+", "_", value).strip("_")
-
-
-def _device_model(device_name: str) -> str:
-    """Extract the product model, excluding optional platform descriptions."""
-    return _slug(device_name.split(",", 1)[0])
-
-
 def _triton_version_tag() -> str:
     match = re.match(r"(\d+)\.(\d+)", triton.__version__)
     return f"triton_{match.group(1)}_{match.group(2)}" if match else "triton_unknown"
 
 
-def _device_identity(device: torch.device) -> tuple[str, str]:
+def _device_arch(device: torch.device) -> str:
     index = device.index if device.index is not None else torch.cuda.current_device()
     props = torch.cuda.get_device_properties(index)
     arch_value = getattr(props, "gcnArchName", "") or getattr(
         props, "arch_name", ""
     )
     arch_match = re.search(r"gfx[0-9a-f]+", str(arch_value).lower())
-    arch = arch_match.group(0) if arch_match else "unknown"
-    return arch, str(props.name)
+    return arch_match.group(0) if arch_match else "unknown"
 
 
 def _supports_matrix_load(device: torch.device) -> bool:
     """Return whether the active HCU can use global-to-LDS matrix loads."""
-    arch, _ = _device_identity(device)
+    arch = _device_arch(device)
     return hasattr(tl, "matrix_load") and arch in {"gfx92a", "gfx938", "gfx946"}
 
 
 @functools.lru_cache(maxsize=None)
-def _load_device_configs(version_tag: str, arch: str, device_name: str) -> dict:
-    filename = f"flash_mla_sparse_{arch}_{_device_model(device_name)}.json"
-    path = _CONFIG_ROOT / version_tag / filename
+def _load_device_configs(version_tag: str, arch: str) -> dict:
+    path = _CONFIG_ROOT / version_tag / f"flash_mla_sparse_{arch}.json"
     if not path.is_file():
         _warn_config_once("file is missing", str(path))
         return {}
@@ -124,11 +113,12 @@ def _get_tuned_config(
     indices: torch.Tensor,
     d_v: int,
 ) -> dict:
-    arch, device_name = _device_identity(q.device)
-    data = _load_device_configs(_triton_version_tag(), arch, device_name)
+    arch = _device_arch(q.device)
+    version_tag = _triton_version_tag()
+    data = _load_device_configs(version_tag, arch)
     if not data:
         return {}
-    config_identity = f"{_triton_version_tag()}/{arch}/{_device_model(device_name)}"
+    config_identity = f"{version_tag}/{arch}"
     shape = {
         "s_q": q.shape[0],
         "s_kv": kv.shape[0],

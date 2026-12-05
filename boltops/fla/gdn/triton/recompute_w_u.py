@@ -15,8 +15,8 @@ import triton.language as tl
 from boltops.fla.common.triton.utils import prepare_chunk_indices
 
 
-# Offline-tuned on Hygon BW1000_H.  Generic retains its own configurations
-# because its grouped-query layout differs from the KDA-specialized kernel.
+# Offline-tuned GDN configurations for its grouped-query layout, which
+# differs from the KDA-specialized kernel.
 _GDN_RECOMPUTE_W_U_CONFIGS = (
     {"BK": 64, "BV": 64, "num_warps": 4, "num_stages": 2},
     {"BK": 128, "BV": 128, "num_warps": 4, "num_stages": 2},

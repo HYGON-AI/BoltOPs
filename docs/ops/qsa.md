@@ -243,7 +243,7 @@ Qwen3.8-Flash-Next-FP8-Channelwise + TP4。优化重点是 grouped-token MMA，
 | ★ `_qsa_mqa_paged_kernel` | 512 | 4 | 128 | 15.860 ms | 1.9591 ms | 8.095x |
 
 `qsa_sparse_paged_attention` prefill 全路径实测（splitk + merge + 输出
-分配，`triton.testing.do_bench`，BW1100，TP4 目标 shape；baseline 为 vLLM
+分配，`triton.testing.do_bench`，gfx938，TP4 目标 shape；baseline 为 vLLM
 源 kernel 的 device time，opt 为全路径）：
 
 | M | vLLM baseline (ms) | 最终 opt (ms) | speedup |
@@ -264,7 +264,7 @@ Qwen3.8-Flash-Next-FP8-Channelwise + TP4。优化重点是 grouped-token MMA，
 此后不调用 `_qsa_merge_splitk_kernel`；M=3~23 为 16 splits，启动 merge。
 
 `qsa_sparse_paged_attention` decode 全路径实测（splitk + merge + 输出
-分配，`triton.testing.do_bench`，BW1100，TP4 目标 shape；baseline 为 vLLM
+分配，`triton.testing.do_bench`，gfx938，TP4 目标 shape；baseline 为 vLLM
 源 kernel 的 device time，opt 为全路径）：
 
 | M | vLLM baseline (µs) | 最终 opt (µs) | speedup |

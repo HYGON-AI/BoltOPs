@@ -109,7 +109,7 @@ state tracking / conv-window scatter。
 
 - Grid：`(ceil(elem_per_entry / BLOCK_SIZE), num_layers, requests)`；trailing
   state 展平为 `elem_per_entry`。
-- BW1000_H 固定两档配置：`elem_per_entry < 131072` → `BLOCK=1024, warps=2`；
+- 固定两档配置：`elem_per_entry < 131072` → `BLOCK=1024, warps=2`；
   否则 `BLOCK=4096, warps=16`；无运行时 autotune。
 - 大 SSM payload 已接近同流量连续 copy 带宽上限。
 

@@ -38,7 +38,7 @@ def _half_split_k(seq_len: int, seq_len_kv: int, num_heads: int) -> int:
 
     Short KV (``seq_len_kv <= 256``): the parallelism must come from splitting
     the *head* dimension, and the useful amount depends on ``num_heads`` -- not
-    on ``seq_len``.  Measured on BW1100/gfx938, the best ``split_k`` is ~1 for
+    on ``seq_len``.  Measured on gfx938, the best ``split_k`` is ~1 for
     ``num_heads < 32`` and ~16 for ``num_heads >= 32``; the old
     ``seq_len <= 32`` gate left the whole ``seq_len > 32`` short-KV family at
     ``split_k`` 1-4, which was up to 2.5x off (e.g. 64x66 H=64).
@@ -132,7 +132,7 @@ def get_half_bn_dispatch(seq_len: int, seq_len_kv: int, num_heads: int) -> dict:
     # axes, so gate on both: a tile of 64 rows needs ~16 tiles along M
     # (``seq_len >= 1024``) before it helps, and below that it wins only once
     # the ``N`` axis carries the work (``seq_len_kv >= 2048``).  Measured on
-    # gfx938 (BW1100) through this entry point: 1.06x-1.78x inside the gate,
+    # gfx938 through this entry point: 1.06x-1.78x inside the gate,
     # while ``N <= 512`` or ``seq_len < 1024 & N < 2048`` regresses up to 30%,
     # hence the guards.  ``seq_len < 256`` is left untouched -- it is fully
     # covered by the dense ``by_shape`` grid at its measured optimum.
@@ -143,7 +143,7 @@ def get_half_bn_dispatch(seq_len: int, seq_len_kv: int, num_heads: int) -> dict:
 
     # Mid-head geometry (H=8).  ``block_n=128`` halves the N-grid, which pays
     # off only where the N axis already carries enough work.  Measured at H=8
-    # through this entry point on gfx938 (BW1100), ``block_n`` 64 -> 128:
+    # through this entry point on gfx938, ``block_n`` 64 -> 128:
     #   seq_len_kv = 32768  0.979x-1.001x   (A=256/1024/4608)
     #   seq_len_kv = 65536  0.963x-0.981x
     #   seq_len_kv = 131072 0.958x-0.960x
@@ -198,7 +198,7 @@ def get_half_bn_dispatch(seq_len: int, seq_len_kv: int, num_heads: int) -> dict:
     # Large-``seq_len`` short-KV geometry (``seq_len_kv <= 4096``).  The same
     # buckets also serve large-``seq_len`` prefill, where the ``seq_len=127``
     # tiles are far too small -- and there the *whole* tile wants to change,
-    # not just ``block_m``.  Measured on gfx938 (BW1100) through this entry
+    # not just ``block_m``.  Measured on gfx938 through this entry
     # point at ``seq_len_kv`` 512-4096, ``(block_m, block_n, num_stages,
     # w_group)`` 16/128/2/1 -> 64/64/1/4:
     #   num_heads = 64    1024x4096:  +3.5% -> -22%    4608x4096: +25% -> -13%

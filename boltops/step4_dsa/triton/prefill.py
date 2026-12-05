@@ -23,7 +23,7 @@ from boltops.step4_dsa.triton.common import (
     _choose_kv_splits,
     _clamp_auto_kv_splits,
     _config_match_score,
-    _device_name_for_config,
+    _device_arch_for_config,
     _fit_block_regions,
     _load_device_configs,
     _occupancy_dtype,
@@ -1952,15 +1952,15 @@ def _build_launch_options(
     )
 
 
-def _prefill_config_filename(device: str) -> str:
-    """Return ``sparse_attn_prefill_{device}.json``."""
-    return f"sparse_attn_prefill_{device}.json"
+def _prefill_config_filename(arch: str) -> str:
+    """Return ``sparse_attn_prefill_{arch}.json``."""
+    return f"sparse_attn_prefill_{arch}.json"
 
 
 @functools.lru_cache(maxsize=None)
-def _load_prefill_device_configs(device: str) -> dict[str, Any]:
-    """Load ``sparse_attn_prefill_{device}.json`` and return its parsed dict."""
-    return _load_device_configs(_CONFIG_DIR, _prefill_config_filename, device)
+def _load_prefill_device_configs(arch: str) -> dict[str, Any]:
+    """Load ``sparse_attn_prefill_{arch}.json`` and return its parsed dict."""
+    return _load_device_configs(_CONFIG_DIR, _prefill_config_filename, arch)
 
 
 def _load_sparse_attn_prefill_config(
@@ -1987,8 +1987,8 @@ def _load_sparse_attn_prefill_config(
     ``BLOCK_R`` only); ``logical_regions`` / ``q_positions`` /
     ``request_indices`` / ``block_q`` (tiled JSON).
     """
-    device_tag = _device_name_for_config()
-    data = _load_prefill_device_configs(device_tag)
+    arch = _device_arch_for_config()
+    data = _load_prefill_device_configs(arch)
     shape = {
         "s_q": int(query.shape[0]),
         "h_q": int(query.shape[1]),
@@ -2073,15 +2073,15 @@ def sparse_attn_prefill_tiled_union_bucket(union: int) -> int:
     return int(triton.next_power_of_2(max(1, int(union))))
 
 
-def _prefill_tiled_config_filename(device: str) -> str:
-    """Return ``sparse_attn_prefill_tiled_{device}.json``."""
-    return f"sparse_attn_prefill_tiled_{device}.json"
+def _prefill_tiled_config_filename(arch: str) -> str:
+    """Return ``sparse_attn_prefill_tiled_{arch}.json``."""
+    return f"sparse_attn_prefill_tiled_{arch}.json"
 
 
 @functools.lru_cache(maxsize=None)
-def _load_prefill_tiled_device_configs(device: str) -> dict[str, Any]:
-    """Load ``sparse_attn_prefill_tiled_{device}.json`` and return its parsed dict."""
-    return _load_device_configs(_CONFIG_DIR, _prefill_tiled_config_filename, device)
+def _load_prefill_tiled_device_configs(arch: str) -> dict[str, Any]:
+    """Load ``sparse_attn_prefill_tiled_{arch}.json`` and return its parsed dict."""
+    return _load_device_configs(_CONFIG_DIR, _prefill_tiled_config_filename, arch)
 
 
 def _load_sparse_attn_prefill_tiled_config(
@@ -2115,8 +2115,8 @@ def _load_sparse_attn_prefill_tiled_config(
     ``BLOCK_R`` directly. ``value_cache`` is also excluded because its shape is
     required to equal ``key_cache.shape`` by the public entry point.
     """
-    device_tag = _device_name_for_config()
-    data = _load_prefill_tiled_device_configs(device_tag)
+    arch = _device_arch_for_config()
+    data = _load_prefill_tiled_device_configs(arch)
     union_bucket = sparse_attn_prefill_tiled_union_bucket(int(tile_phys.shape[1]))
     shape = {
         "s_q": int(query.shape[0]),

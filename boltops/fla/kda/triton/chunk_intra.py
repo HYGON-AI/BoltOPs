@@ -28,7 +28,7 @@ from boltops.fla.common.triton.utils import (
 )
 
 
-# BW1000_H candidates retained for the KDA Prefill model shape.  Optimized
+# Offline candidates for the KDA Prefill model shape. Optimized
 # siblings also passed fixed/varlen multi-sequence tail smoke tests.
 # Build the inverted diagonal blocks inside the inter+solve kernel instead of
 # in a separate polynomial pass.  Both kernels are bandwidth bound at the
@@ -86,7 +86,7 @@ def static_chunk_kda_inter_solve_config(
     read-bound, so the wide tile wins by halving the number of passes over the
     q/k/g rows.  Folding the diagonal in adds eight ``[BC, BC]`` accumulators,
     a ``q0`` tile and the A2/A4/A8 chain, which pushes it over into being
-    register-bound: measured on BW1100 at ``T=16384, H=64`` the fused kernel
+    register-bound: measured on gfx938 at ``T=16384, H=64`` the fused kernel
     runs 2.46 ms at ``BK=32`` against 2.90 ms at ``BK=64`` (546 vs 463 GB/s),
     even though the narrow tile reads the rows four times instead of twice.
     """
@@ -100,7 +100,7 @@ def static_chunk_kda_inter_solve_config(
     # Fixed length used to take the BK=32 tile.  With K=128 that is four
     # passes over the q/k/g rows where BK=64 needs two, and the unfused kernel
     # is read-bound rather than register-bound, so the wider tile is a strict
-    # win: bit-identical output at 1.16-1.26x on BW1100 (T=512..16384,
+    # win: bit-identical output at 1.16-1.26x on gfx938 (T=512..16384,
     # H=16/64).  Varlen already ran a BK=64 tile.
     return CHUNK_KDA_INTER_SOLVE_CONFIGS[0]
 
@@ -239,7 +239,7 @@ def chunk_kda_fwd_kernel_inter_solve_fused(
     unless ``FUSE_DIAG``, in which case this kernel builds them itself and
     ``Akkd`` is never touched.  The separate polynomial kernel reads the same
     ``q``/``k``/``g`` rows this one already has in registers, and both kernels
-    run at the measured HBM peak (838 and 782 GB/s on BW1100), so the second
+    run at the measured HBM peak (838 and 782 GB/s on gfx938), so the second
     read pass is pure cost: folding it in removes ~1073 MB of reads plus the
     ``Akkd`` round trip.  ``FUSE_DIAG`` requires ``USE_SAFE_GATE`` since it
     produces the already-inverted form.

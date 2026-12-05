@@ -98,7 +98,7 @@ def _reference(topk_ids, topk_weights, num_experts, unit_size, mask):
     return ids, weights, experts, counts, starts
 
 
-@pytest.mark.skipif(not _hipc_available(), reason="requires a Hygon GPU and aicc")
+@pytest.mark.skipif(not _hipc_available(), reason="requires an HCU GPU and aicc")
 @pytest.mark.parametrize(
     "tokens,num_experts,topk,unit_size,use_mask",
     [
@@ -192,7 +192,7 @@ def _bench_allocate(tokens, experts, topk, block, use_mask):
     return (ids, weights, *outputs, None, experts, block, mask)
 
 
-@pytest.mark.skipif(not _hipc_available(), reason="requires a Hygon GPU and aicc")
+@pytest.mark.skipif(not _hipc_available(), reason="requires an HCU GPU and aicc")
 @pytest.mark.bench
 @pytest.mark.parametrize(
     "tokens,experts,topk,block,use_mask",

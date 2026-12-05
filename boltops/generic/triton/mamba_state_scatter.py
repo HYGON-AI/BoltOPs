@@ -12,7 +12,7 @@ import triton
 import triton.language as tl
 
 
-# Tuned on Hygon BW1000_H for the captured TP=2 and derived TP=4 shapes.
+# Tuned for the captured TP=2 and derived TP=4 shapes.
 # Keep this table deliberately limited to two fixed configurations.
 _MAMBA_STATE_SCATTER_CONFIGS = (
     {"BLOCK_SIZE": 1024, "num_warps": 2, "num_stages": 1},
@@ -50,8 +50,8 @@ def _fused_mamba_state_scatter_with_mask_kernel(
     BLOCK_SIZE: tl.constexpr,
 ):
     """Fused gather-scatter kernel with built-in masking."""
-    # Make the contiguous state block the fastest-changing grid dimension. On
-    # BW1000_H this preserves long sequential memory streams across adjacent
+    # Make the contiguous state block the fastest-changing grid dimension.
+    # This preserves long sequential memory streams across adjacent
     # workgroups and avoids the large penalty from request-major dispatch.
     pid_block = tl.program_id(0).to(tl.int64)
     pid_layer = tl.program_id(1).to(tl.int64)

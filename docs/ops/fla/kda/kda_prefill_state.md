@@ -80,7 +80,7 @@ wrapper 为兼容上游 vLLM 保留 `Hg != H` grouped-key 协议。
 tile 只读一遍 K 侧，但它持有完整的 `[V,K]` FP32 累加器（K/V=128 时 64 KiB），
 一个 CU 上放不下第二个 workgroup；一旦 grid 超过一个 CU wave，它就失去了延迟
 隐藏，窄 tile 反而更快。因此 `get_fused_state_output_config` 按 `N*H` 相对一个
-wave 的位置选 tile。BW1100（72 CU，`K=V=128`，`T=16384`）实测最优：
+wave 的位置选 tile。gfx938（72 CU，`K=V=128`，`T=16384`）实测最优：
 
 | `N*H` | 16 | 24 | 32 | 40 | 48 | 64 | 72 | 96 |
 |---|---|---|---|---|---|---|---|---|
@@ -92,7 +92,7 @@ wave 的位置选 tile。BW1100（72 CU，`K=V=128`，`T=16384`）实测最优�
 
 旧的 `N*H >= 40` 门槛属于固定 `BV=64` tile：那时 grid 是 `2*N*H`，小 `N*H`
 下填不满设备。现在 tile 随 `N*H` 变化，grid 始终贴着一个 wave，fusion 在所有
-head 数上都赢。BW1100 在 `T=16384`（对 fused 路径最不利：serial chunk 最多、
+head 数上都赢。gfx938 在 `T=16384`（对 fused 路径最不利：serial chunk 最多、
 可让给 split 的 chunk 级并行最少）实测 split/fused：
 
 | `N*H` | 2 | 8 | 16 | 32 | 48 |
@@ -101,7 +101,7 @@ head 数上都赢。BW1100 在 `T=16384`（对 fused 路径最不利：serial ch
 
 ## 5. 性能与证据
 
-BW1000_H、`H=24,T=8192,K=V=128` standalone state：
+HCU 实测，`H=24,T=8192,K=V=128` standalone state：
 
 | Layout | XCU dispatch | 有效 HBM GB/s（model） |
 |---|---:|---:|

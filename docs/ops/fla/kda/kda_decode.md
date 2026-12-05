@@ -81,7 +81,7 @@ SGLang 共享 decode/verify 入口（`fla.common.triton.fused_sigmoid_gating_rec
 
 ## 5. 性能与证据
 
-BW1000_H、BF16 输入、FP32 state、`H=24,K=V=128`：
+HCU 实测，BF16 输入、FP32 state、`H=24,K=V=128`：
 
 | 子路径 | Baseline XCU | 最终 XCU | 加速 | HBM GB/s | VGPR |
 |---|---:|---:|---:|---:|---:|

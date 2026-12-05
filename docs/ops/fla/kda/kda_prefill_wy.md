@@ -41,7 +41,7 @@ packed Prefill wrapper 要求 `B=1`。输入必须 contiguous 且位于同一 de
 
 ## 5. 性能与证据
 
-BW1000_H、`H=24,T=8192,K=V=128`：
+HCU 实测，`H=24,T=8192,K=V=128`：
 
 | Layout | Baseline XCU | 最终 XCU | 加速 | 有效 HBM GB/s（model） |
 |---|---:|---:|---:|---:|

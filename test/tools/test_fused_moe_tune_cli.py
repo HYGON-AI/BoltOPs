@@ -14,31 +14,46 @@ from boltops.tools.fused_moe_triton_tune import tune_moe_cli as cli
 from boltops.tools.fused_moe_triton_tune.tune_moe_cli import (
     is_moe_process_command,
 )
+from boltops.utility.triton_capability import TritonCapabilities
 
 
 @pytest.mark.parametrize(
     "command",
     [
-        "python3 -m boltops.tools.fused_moe_triton_tune.tune_moe_cli nmz bf16",
-        "/usr/bin/python3 -u -m boltops.tools.fused_moe_triton_tune.tune_moe_cli bmz int8",
-        "python3 /zhenxin/BoltOPs/boltops/tools/fused_moe_triton_tune/tune_moe_cli.py nmz fp8",
-        "boltops-fused-moe-tune-cli nmz fp8_channel",
-        "/usr/bin/python3 /usr/local/bin/boltops-fused-moe-tune-cli bmz bf16",
+        "python3 -m boltops.tools.fused_moe_triton_tune.tune_moe_cli gfx938 bf16",
+        "/usr/bin/python3 -u -m boltops.tools.fused_moe_triton_tune.tune_moe_cli gfx936 int8",
+        "python3 /workspace/BoltOPs/boltops/tools/fused_moe_triton_tune/tune_moe_cli.py gfx938 fp8",
+        "boltops-fused-moe-tune-cli gfx938 fp8_channel",
+        "/usr/bin/python3 /usr/local/bin/boltops-fused-moe-tune-cli gfx936 bf16",
         "python3 -m boltops.tools.fused_moe_triton_tune.performance_csv --test-type fp8",
         "/usr/bin/python3 -u -m boltops.tools.fused_moe_triton_tune.performance_csv --test-type fp8 --_single-batch --batch-sizes 8192",
         "python3 -m boltops.tools.fused_moe_triton_tune.performance_csv --config exact.json",
-        "python3 /zhenxin/BoltOPs/boltops/tools/fused_moe_triton_tune/performance_csv.py --test-type fp8",
+        "python3 /workspace/BoltOPs/boltops/tools/fused_moe_triton_tune/performance_csv.py --test-type fp8",
     ],
 )
 def test_matches_cli_entry_points(command: str) -> None:
     assert is_moe_process_command(command)
 
 
+@pytest.mark.parametrize("arch", ["gfx928", "gfx936", "gfx938", "gfx92a", "gfx946"])
+def test_architecture_argument_sets_config_names(monkeypatch, arch: str) -> None:
+    monkeypatch.setattr(cli.sys, "argv", ["boltops-fused-moe-tune-cli", arch, "bf16"])
+    args = cli.parse_args()
+    assert args.device_name == arch
+    assert cli.expected_json_names(
+        device_name=args.device_name, test_type=args.test_type,
+        local_e=256, local_n=128, K=7168, top_k=8,
+    ) == (
+        f"E=256,N=128,K=7168,topk=8,arch={arch}.json",
+        f"E=256,N=128,K=7168,topk=8,arch={arch},is_bottom=True.json",
+    )
+
+
 @pytest.mark.parametrize("module", ["tune_moe_cli", "performance_csv"])
 def test_does_not_match_parent_shell_containing_module_command(module) -> None:
     command = (
         "bash -lc python3 -m "
-        f"boltops.tools.fused_moe_triton_tune.{module} nmz bf16"
+        f"boltops.tools.fused_moe_triton_tune.{module} gfx938 bf16"
     )
     assert not is_moe_process_command(command)
 
@@ -53,11 +68,15 @@ def test_does_not_match_unrelated_python_process() -> None:
 def test_mxfp4_cli_requires_dynamic_g128_dimensions(monkeypatch, tmp_path, n, k, valid):
     calls = []
     monkeypatch.setattr(cli.sys, "argv", [
-        "boltops-fused-moe-tune-cli", "sb", "mxfp4", "--tp-list", "1",
+        "boltops-fused-moe-tune-cli", "gfx946", "mxfp4", "--tp-list", "1",
         "--hidden-size-default", str(n), "--ffn-hidden-size", str(k),
         "--benchmark", "--device-count", "1", "--disable-auto-select-devices-by-hy-smi",
     ])
     monkeypatch.setattr(cli, "configure_output_streams", lambda: None)
+    monkeypatch.setattr(
+        cli, "get_triton_capabilities",
+        lambda: TritonCapabilities("3.6", frozenset(), "hcu", "3.6.0"),
+    )
     monkeypatch.setattr(cli, "resolve_launcher_env", lambda *args: {})
     monkeypatch.setattr(cli, "check_patch_contract", lambda **kwargs: (True, ""))
     script_dir = Path(cli.__file__).parent

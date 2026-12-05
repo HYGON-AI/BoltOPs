@@ -472,7 +472,7 @@ def test_triton_mqa_logits_half_gfx946_prod(
 def _robust_ms(fn, samples: int, warmup: int, repeat: int) -> Tuple[float, int]:
     """Median of ``samples`` do_bench runs, dropping node-noise stalls.
 
-    Returns ``(median_ms, n_rejected)``. Shared BW1100 nodes periodically stall
+    Returns ``(median_ms, n_rejected)``. Shared gfx938 nodes periodically stall
     every kernel (ours *and* hipc) by ~19 ms, and a sustained stall can
     inflate *most* samples of a short run.
 
