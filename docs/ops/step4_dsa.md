@@ -68,20 +68,20 @@ python3 -m operator_parity.run_all --suite dsa --ops-module boltops.step4_dsa
 
 ## 当前配置与代码组织（2026-10-14）
 
-- `common.py` 统一 Python 侧设备别名、JSON 读取与匹配、launch 参数过滤、自动 KV-split 策略；prefill/decode 保留各自 shape 和内核参数合同。
-- 配置按设备集中存储：`config/sparse_attn_decode/sparse_attn_decode_BW1100.json`、`config/sparse_attn_prefill/sparse_attn_prefill_BW1100.json`、`config/sparse_attn_prefill/sparse_attn_prefill_tiled_BW1100.json`。每个文件通过 `configs[].match` 匹配 shape；更具体的 exact/range 约束优先。
-- `config=None` 查设备 JSON；`config={}` 使用内置默认值。decode 不读取 `kv_seqlens[0]` 做配置匹配，也不按 context 或自动 split 数查找旧文件。
+- `common.py` 统一架构识别、JSON 读取与匹配、launch 参数过滤和自动 KV-split 策略。Prefill 和 decode 保留各自的 shape 和内核参数约定。
+- 同一架构共用配置。gfx938 对应 `config/sparse_attn_decode/sparse_attn_decode_gfx938.json`、`config/sparse_attn_prefill/sparse_attn_prefill_gfx938.json` 和 `config/sparse_attn_prefill/sparse_attn_prefill_tiled_gfx938.json`。每个文件通过 `configs[].match` 匹配 shape，更具体的 exact/range 约束优先。
+- `config=None` 查架构 JSON，`config={}` 使用内置默认值。Decode 按可用的 shape 字段匹配配置。
 - `head_dim=192` 当前拆成 `64+64+64`；BF16/FP8 和 decode pipeline 变体有不同访存/编译行为，保留专用内核，不以文本相似为由合并。
-- BW1100 的性能验证使用 `AMDGCN_USE_BUFFER_OPS=1`（与下方历史测量设置一致）。可以在上述 pytest 命令前显式加该环境变量；其他平台不应直接套用此 HIP 编译设置。
+- gfx938 的性能验证使用 `AMDGCN_USE_BUFFER_OPS=1`（与下方历史测量设置一致）。可以在上述 pytest 命令前显式加该环境变量；其他平台不应直接套用此 HIP 编译设置。
 - 已移除未实际使用的离线调优脚本及专属造数、测试；已有三个设备 JSON 配置、运行时读取与匹配逻辑、算子正确性和性能测试继续保留。`test_helpers.py` 仅测试运行时配置辅助逻辑。
 
-## BW1100 三类稀疏注意力 baseline 与优化版对比（2026-10-14）
+## gfx938 三类稀疏注意力 baseline 与优化版对比（2026-10-14）
 
-本轮覆盖 `boltops/step4_dsa/triton/config/` 中三个 BW1100 JSON 的全部 **20 个 shape**：decode 9 个、普通 prefill 9 个、tiled prefill 2 个。Baseline 为优化前算子及其默认配置，优化版为当前算子及其匹配的调优 JSON；收益同时包含 kernel 实现、自动 KV-split 与 launch 配置的变化，**不是仅替换 JSON 的收益**。两版时间均在本轮测量，未使用 JSON 中的历史 `latency_ms`。
+本轮覆盖 `boltops/step4_dsa/triton/config/` 中三个 gfx938 JSON 的全部 **20 个 shape**：decode 9 个、普通 prefill 9 个、tiled prefill 2 个。Baseline 为优化前算子及其默认配置，优化版为当前算子及其匹配的调优 JSON；收益同时包含 kernel 实现、自动 KV-split 与 launch 配置的变化，**不是仅替换 JSON 的收益**。两版时间均在本轮测量，未使用 JSON 中的历史 `latency_ms`。
 
 ### 测试环境、输入与计时口径
 
-- 最终测量全部使用物理 **GPU 1：BW1100 / gfx938，72 个计算单元**；PyTorch 2.10.0、Triton 3.6.0、HIP 6.3.26093。
+- 最终测量全部使用物理 **GPU 1：gfx938，72 个计算单元**；PyTorch 2.10.0、Triton 3.6.0、HIP 6.3.26093。
 - 共同几何：`H=8, G=1, D=192, region_size=8, topk=512, packed_width=513`；query 均为 BF16，表中的 KV 类型表示 KV cache 数据类型，FP8 为 `float8_e4m3fn`，`k_scale=v_scale=1.0`。
 - 输入复用 `test/step4_dsa/test_step4_dsa_decode.py` / `test/step4_dsa/test_step4_dsa_prefill.py` 的生成函数，`seed=20260831`；每个 shape 的两版共享同一组输入。decode 的 context 为 16,384 tokens；两类 prefill 的 KV cache 为 32,768 tokens。
 - 使用与 pytest benchmark 相同的 `boltops.utility.bench.time_ms`。每版 **5 轮**，交替测量顺序，每轮取中位数，再取 5 轮中位数；`repeat=50ms`。decode / 普通 prefill 使用 graph replay 及其内部预热；tiled 使用 event、`warmup=10ms`，包含 tile 元数据构建与主机同步。
@@ -158,7 +158,7 @@ python3 -m operator_parity.run_all --suite dsa --ops-module boltops.step4_dsa
 
 ## 已知问题
 
-### BW1100 短上下文 decode 有效槽位分区（2026-09-09）
+### gfx938 短上下文 decode 有效槽位分区（2026-09-09）
 
 Decode launch 配置支持 `BALANCE_LIVE`（默认 false）。开启时，自动 split
 按每个 metadata row 的设备端 `region_counts` 分配窗口：
@@ -168,8 +168,8 @@ Decode launch 配置支持 `BALANCE_LIVE`（默认 false）。开启时，自动
 
 `AUTO_KV_SPLITS` 选择整次 launch 共用的 split 数；`BALANCE_LIVE` 则按每行
 运行时 `region_counts` 重新划分窗口，两者作用维度不同，前者不能替代后者。
-历史上曾在三个短上下文 BW1100 点开启并得到下表收益；后续重新调优的当前
-BW1100 配置均选择 false，因此 JSON 省略该默认值，但保留内核支持，
+历史上曾在三个短上下文 gfx938 点开启并得到下表收益；后续重新调优的当前
+gfx938 配置均选择 false，因此 JSON 省略该默认值，但保留内核支持，
 供高度 ragged 的自定义输入通过显式 config 继续评估。动态窗口在长上下文没有稳定收益，不应
 全局启用。`config={}` 仍使用原默认策略。
 
@@ -179,7 +179,7 @@ BW1100 配置均选择 false，因此 JSON 省略该默认值，但保留内核�
 | 4 | 512 | 44.50 | 18.25 | 2.44x |
 | 4 | 2048 | 46.62 | 34.48 | 1.35x |
 
-环境：BW1100/gfx938/72 CU，Triton Hygon release/3.6.x `4e013043f`，
+环境：gfx938 / 72 CU，HCU Triton release/3.6.x `4e013043f`，
 `AMDGCN_USE_BUFFER_OPS=1`。基线为 BoltOps `734417d`；同进程、相同输入和
 原 launch tile，三轮正/逆/正顺序 `do_bench_cudagraph(rep=30)` 中位数，
 计时包含 decode + merge。显式传 config，metadata 预先生成；不包含 Python
@@ -230,7 +230,7 @@ online softmax 改到 log2 域：`log2(e)` 折进 scale，`exp2` 替换 `exp`，
 tune `BALANCE_LIVE` / `BLOCK_R` / warps / stages / waves。
 
 以下基线为 BoltOps `8bbee9b`（含 BALANCE_LIVE 与共享倒数，仍走
-padded `BLOCK_D=256`）。计时方式和环境与上节相同：BW1100/gfx938/72 CU，
+padded `BLOCK_D=256`）。计时方式和环境与上节相同：gfx938 / 72 CU，
 `HIP_VISIBLE_DEVICES=2`，`AMDGCN_USE_BUFFER_OPS=1`，显式传 config，
 metadata 预先生成，三轮正/逆/正顺序 `do_bench_cudagraph(rep=30)`
 中位数，计时包含 decode + merge。两次独立进程、相同输入种子，不是
@@ -298,9 +298,9 @@ out, lse = triton_sparse_attention_prefill(
   `logical_regions`、`q_positions`、`request_indices`
 - `config=None` 读 HCU JSON；`config={}` 跳过查找，用内置 tile
 
-### BW1100 TP8 性能
+### gfx938 TP8 性能
 
-固定环境为 BW1100（gfx938）、BF16、TP8 单 rank 几何（`H=8, G=1, topk=512,
+固定环境为 gfx938、BF16、TP8 单 rank 几何（`H=8, G=1, topk=512,
 packed_width=513, D=192, region_size=8`），`cache_regions=4096`。Triton
 数字使用 `triton.testing.do_bench`（warmup 10 ms、rep 30 ms、中位数）。
 本轮只替换 launch JSON，没有改 kernel。加速比定义为
@@ -314,7 +314,7 @@ JSON 不按 `Q` 分文件；tuner 与 bench 都只记生产 occupancy `Q=128`。
 
 | 环境项 | 值 |
 | --- | --- |
-| GPU | BW1100（gfx938） |
+| GPU | gfx938 |
 | Shape | `Q=128, H=8, G=1, topk=512, cache_regions=4096, D=192` |
 | 输入 / 输出 dtype | BF16 / BF16 |
 | 计时 | `triton.testing.do_bench`，warmup 10 ms、rep 30 ms、中位数 |
@@ -329,9 +329,7 @@ tile 尺寸与 default 相同，收益来自 `num_warps` / `num_stages` /
 | default | 1.603678 | 1.00x |
 | tuned | 0.681120 | 2.35x |
 
-- HCU JSON：`triton/config/sparse_attn_prefill/`
-  - `prefill-k{width}-hpg{hpg}-d{dim}-r{region}_{bf16|fp16}_{device}.json`
-  - 当前：`prefill-k513-hpg8-d192-r8_bf16_BW1100.json`
+- 当前按架构读取 `triton/config/sparse_attn_prefill/sparse_attn_prefill_gfx938.json`。
 - 无 JSON 或 `config={}` 时使用内置 `_per_query_tile_defaults`
 
 实现：`triton/prefill.py`。溯源：Step-4 DSA handoff `sparse_attn.py`。
@@ -354,12 +352,12 @@ tile 尺寸与 default 相同，收益来自 `num_warps` / `num_stages` /
 生产 occupancy ``Q=128, G=1`` 已有 128 workgroup（>72 CU），chooser 保持
 ``splits=1``，与上一小节 tuned JSON 同行，仍走同一个
 ``_sparse_attn_prefill_kernel``。小 ``Q`` 才吃 occupancy（与 decode 的
-``B=4`` 同类）。tile 仍复用上一小节的 ``prefill-k513-..._BW1100.json``，
+``B=4`` 同类）。本节测试复用上一小节的 tile 配置，
 ``num_warps`` / ``num_stages`` / ``waves_per_eu`` 都会传给 launch。
 
 | 环境项 | 值 |
 | --- | --- |
-| GPU | BW1100（gfx938），72 CU |
+| GPU | gfx938，72 CU |
 | Shape | `H=8, G=1, packed_width=513, D=192, region_size=8, cache_regions=4096` |
 | 输入 / 输出 dtype | BF16 / BF16 |
 | 计时 | `triton.testing.do_bench`，warmup 10 ms、rep 30 ms、中位数 |
@@ -394,9 +392,7 @@ e2e 约为 2.50 / 2.93 ms，接近此前把构造算进 `do_bench` 的 2.67 / 3.
 接近；生产入口仍要付 tile 构造，e2e 仍慢于 per-query。本轮只记 config
 前后，不做路径切换。
 
-- HCU JSON：`triton/config/sparse_attn_prefill/`
-  - `prefill-tiled-k{width}-u{union}-hpg{hpg}-d{dim}-r{region}-q{bq}_{bf16|fp16}_{device}.json`
-  - 当前：`prefill-tiled-k513-u1024-hpg8-d192-r8-q128_bf16_BW1100.json`
+- 当前按架构读取 `triton/config/sparse_attn_prefill/sparse_attn_prefill_tiled_gfx938.json`。
 - 无 JSON 或 `config={}` 时使用内置 tile（`BLOCK_R` 由 union 收入，
   `num_warps=4`、`num_stages=2`）
 
@@ -432,7 +428,7 @@ out, lse = triton_sparse_attention_decode(
   自动切分后若没有 `s{N}` 文件，回退 `s1` JSON，再缺则走内置 tile。
   `config={}` 跳过查找，用内置 tile。
 
-### BW1100 TP8 性能
+### gfx938 TP8 性能
 
 环境与 prefill 相同。metadata（`triton_decode_sparse_meta`）在计时区外。
 记录表仍只引用默认生产点 `(B=4, ctx=16384, splits=1)`。加速比定义为
@@ -447,7 +443,7 @@ out, lse = triton_sparse_attention_decode(
 
 | 环境项 | 值 |
 | --- | --- |
-| GPU | BW1100（gfx938） |
+| GPU | gfx938 |
 | Shape | `B=4, context=16384, splits=1, H=8, G=1, topk=512, D=192` |
 | 输入 / 输出 dtype | BF16 / BF16 |
 | 计时 | `triton.testing.do_bench`，warmup 10 ms、rep 30 ms、中位数 |
@@ -459,11 +455,8 @@ out, lse = triton_sparse_attention_decode(
 | default | 0.834720 | 1.00x |
 | tuned | 0.656000 | 1.27x |
 
-- HCU JSON：`triton/config/sparse_attn_decode/`
-  - 专用：`decode-k{width}-s{splits}-b{B}-ctx{ctx}-hpg{hpg}-d{dim}-r{region}_{bf16|fp16}_{device}.json`
-  - 当时：`decode-k513-s1-b4-ctx16384-hpg8-d192-r8_bf16_BW1100.json`
-    （`[2,16,256, warps=2, stages=2, waves=1]`）
-  - 缺文件时静默使用内置 `_decode_tile_defaults`
+- 本次历史测量的 tile 参数为 `[2,16,256, warps=2, stages=2, waves=1]`。
+- 当前按架构读取 `triton/config/sparse_attn_decode/sparse_attn_decode_gfx938.json`，缺少配置时使用内置默认值。
 
 #### KV-split occupancy（2026-09-04）
 
@@ -474,7 +467,7 @@ out, lse = triton_sparse_attention_decode(
 
 | 环境项 | 值 |
 | --- | --- |
-| GPU | BW1100（gfx938），72 CU |
+| GPU | gfx938，72 CU |
 | Shape | `B=4, context=16384, splits=1（launch 18）, H=8, G=1, topk=512, D=192` |
 | 输入 / 输出 dtype | BF16 / BF16 |
 | 计时 | `triton.testing.do_bench`，warmup 10 ms、rep 30 ms、中位数 |
@@ -490,8 +483,7 @@ out, lse = triton_sparse_attention_decode(
 `0.656000`）。收益来自 occupancy（4 → 72 workgroup），不是更大的
 `BLOCK_R` / warps / stages。
 
-- HCU JSON：当时为 `decode-k513-s1-b4-ctx16384-hpg8-d192-r8_bf16_BW1100.json`
-  （`warps=2, stages=2`）；无对应 `s18` 文件时回退该 `s1` tile
+- 当时的 `s1` tile 使用 `warps=2, stages=2`，无对应 `s18` 文件时复用该 tile。
 
 #### QK layout + occupancy JSON（2026-09-08）
 
@@ -504,7 +496,7 @@ out, lse = triton_sparse_attention_decode(
 
 | 环境项 | 值 |
 | --- | --- |
-| GPU | BW1100（gfx938），72 CU |
+| GPU | gfx938，72 CU |
 | Shape | `B=4, context=16384, splits=1, H=8, G=1, topk=512, D=192` |
 | 输入 / 输出 dtype | BF16 / BF16 |
 | 计时 | `triton.testing.do_bench`，warmup 10 ms、rep 30 ms、中位数 |
@@ -514,8 +506,7 @@ out, lse = triton_sparse_attention_decode(
 |---|---:|
 | tuned | 0.053120 |
 
-- HCU JSON：`decode-k513-s1-b4-ctx16384-hpg8-d192-r8_bf16_BW1100.json`
-- 无对应 `s18` 文件时回退该 `s1` tile；`config={}` 走内置 `_decode_tile_defaults`
+- 当时无对应 `s18` 文件时复用 `s1` tile。`config={}` 使用内置 `_decode_tile_defaults`。
 
 #### 综合性能优化与调度/配置升级（2026-09-12）
 

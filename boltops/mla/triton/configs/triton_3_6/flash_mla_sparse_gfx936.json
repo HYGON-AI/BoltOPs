@@ -1,7 +1,6 @@
 {
   "metadata": {
     "triton_version": "3.6.0",
-    "device_name": "BW200, UBB BW1000",
     "arch": "gfx936"
   },
   "configs": [

@@ -4,7 +4,7 @@
 # Upstream reference: https://github.com/ROCm/aiter/blob/bbef5a6f2d3733b293c80d2cee6a8d464e88bc01/aiter/ops/triton/_triton_kernels/attention/fp8_mqa_logits.py
 """MQA logits for sparse-attention indexer (prefill / non-paged).
 
-Vendored from hygon aiter ``aiter.ops.triton.attention.fp8_mqa_logits``
+Vendored from the HCU version of ``aiter.ops.triton.attention.fp8_mqa_logits``
 (and the matching ``_triton_kernels`` file). Formula matches DeepGEMM /
 vLLM ``fp8_mqa_logits``:
 

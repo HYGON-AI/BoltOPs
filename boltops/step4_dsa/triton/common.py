@@ -17,70 +17,24 @@ from typing import Any
 
 import torch
 
-# Occupancy JSON is keyed by a stable product family, not the marketing string
-# ``torch.cuda.get_device_name()`` returns. Board renames that share one SKU
-# (BW1101 and BW1100) keep a single ``*_BW1100.json``; do not copy the file.
-# Longer tokens are matched first so BW1100 does not collapse into BW200.
-_CONFIG_SKU_ALIASES: dict[str, str] = {
-    "bw1101": "BW1100",
-    "bw1100": "BW1100",
-    "bw200": "BW200",
-    "k100": "K100_AI",
-}
-_CONFIG_SKU_TOKENS = tuple(sorted(_CONFIG_SKU_ALIASES, key=len, reverse=True))
+from boltops.utility.arch_info import get_arch
 
 
-def _canonical_config_sku(device_name: str) -> str:
-    """Map a marketing / board name onto the SKU used in config filenames."""
-    compact = (
-        device_name.lower()
-        .replace(" ", "")
-        .replace("_", "")
-        .replace("-", "")
-        .replace(",", "")
-    )
-    for token in _CONFIG_SKU_TOKENS:
-        if token in compact:
-            return _CONFIG_SKU_ALIASES[token]
-    return device_name.replace(" ", "_")
-
-
-def _config_sku_candidates(device_name: str) -> tuple[str, ...]:
-    """Filenames to try: canonical family first, then the raw board slug."""
-    canonical = _canonical_config_sku(device_name)
-    raw = device_name.replace(" ", "_")
-    if raw == canonical:
-        return (canonical,)
-    return (canonical, raw)
-
-
-def _config_path_for_device(
-    config_dir: str,
-    filename_for: Callable[[str], str],
-    device: str,
-) -> str | None:
-    """Return the first existing occupancy JSON for ``device``, or ``None``."""
-    for sku in _config_sku_candidates(device):
-        path = os.path.join(config_dir, filename_for(sku))
-        if os.path.isfile(path):
-            return path
-    return None
-
-
-def _device_name_for_config() -> str:
-    """Canonical product SKU used when reading or writing occupancy JSON."""
+def _device_arch_for_config() -> str:
+    """Architecture used in occupancy JSON filenames."""
     if not torch.cuda.is_available():
         return "unknown"
-    return _canonical_config_sku(torch.cuda.get_device_name())
+    try:
+        return get_arch()
+    except RuntimeError:
+        return "unknown"
 
 
 def _load_device_configs(
-    config_dir: str, filename_for: Callable[[str], str], device: str
+    config_dir: str, filename_for: Callable[[str], str], arch: str
 ) -> dict[str, Any]:
-    """Read a device config, falling back to defaults for missing/invalid JSON."""
-    path = _config_path_for_device(config_dir, filename_for, device)
-    if path is None:
-        return {}
+    """Read the architecture config, using defaults for missing or invalid JSON."""
+    path = os.path.join(config_dir, filename_for(arch))
     try:
         with open(path, encoding="utf-8") as handle:
             data = json.load(handle)

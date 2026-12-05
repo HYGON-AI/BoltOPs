@@ -2,19 +2,19 @@
 
 复测日期：2026-09-20。性能数据基于 BoltOPs `da34513` 加本次配置；下表记录该版本的实测结果，不代表后续版本已经重测。
 
-本次提交仅包含 BMZ 完整配置，覆盖 16 个 M（1～16384，不含 32768）。NMZ 训练和正式 Aiter 对比尚未全部完成，配置暂不提交。
+本次提交仅包含 gfx936 完整配置，覆盖 16 个 M（1～16384，不含 32768）。gfx938 训练和正式 Aiter 对比尚未全部完成，配置暂不提交。
 
 配置仅精确匹配 K=2048、topk=8；其他 K/topk 的复用收益尚未验证，本次不提供模糊匹配范围。
 
 调优使用 `MOE_ACTIVATION_DTYPE=bf16`；该环境变量支持 `fp16` / `bf16`，不设置时仍使用原来的 FP16 默认值，调优和 CLI benchmark 使用同一 dtype。
 
-## BMZ：BoltOPs vs Aiter
+## gfx936：BoltOPs vs Aiter
 
 ### 测试环境与口径
 
 - Shape：INT8 channel / E256 / N512 / K2048 / topk=8，BF16 输入输出，SiLU gated，EP1，无 shared expert。
 - Aiter：`0.1.6+dtk2604.torch2100.2609181720.g122f2b`，路径 `/root/aiter_016_g122f2b/aiter/__init__.py`。
-- Torch：`2.10.0`；Triton：`3.6.0`；GPU：`_CudaDeviceProperties(name='BW200, UBB BW1000', major=9, minor=3, gcnArchName='gfx936:sramecc+:xnack-', total_memory=65520MB, multi_processor_count=80, uuid=30303135-3961-6466-6666-383831313231, pci_bus_id=159, pci_device_id=0, pci_domain_id=0, L2_cache_size=8MB)`。
+- Torch：`2.10.0`；Triton：`3.6.0`；GPU：`gfx936，80 CU，约 64 GiB`。
 - 输入遵循 Aiter channel-wise CI：非零随机浮点权重逐输出通道量化、fused_topk 真实 routing；所有 backend 共用输入。
 - CUDA Graph 计时，5 次采样取中位数，单位 µs；JIT、数据准备、routing 和权重 shuffle 不计时。
 - 正提升表示 BoltOPs 更快：`(Aiter / BoltOPs - 1) × 100%`。
@@ -110,6 +110,6 @@
 | 16384 | asm_shuffle | ok |
 | 16384 | moe_c | ok |
 
-## NMZ
+## gfx938
 
 测试尚未完成。

@@ -78,7 +78,7 @@ diagonal inverse；已预解时跳过重复的 diagonal forward substitution。
 `_diag_block_products` + `_invert_strict_lower` 生成四个已求逆的 diagonal
 块，不再 launch polynomial kernel，`Akkd` 也不再 materialize。
 
-动机是**带宽**而非算力。两个 kernel 读的是同一批 q/k/g 行，而 BW1100 上
+动机是**带宽**而非算力。两个 kernel 读的是同一批 q/k/g 行，而 gfx938 上
 polynomial 实测 838 GB/s、inter 实测 782 GB/s——都已贴在实测 HBM 峰值
 (~837 GB/s) 上，说明第二趟读几乎是纯浪费。融合省掉一整趟 q/k/g 读
 (~1073 MB) 加 `Akkd` 往返 (~134 MB)。
@@ -103,7 +103,7 @@ q/k/g 的趟数取胜；融合后多出八个 `[BC,BC]` 累加器、一个 `q0` 
 fixed/varlen 未融合时仍取 `BK=64`（fixed `s2`、varlen `s1`），融合时取
 `BK=32,w1,s2`。
 
-BW1100 实测（intra 阶段 = polynomial + inter 之和，两臂交错采样以抵消频率
+gfx938 实测（intra 阶段 = polynomial + inter 之和，两臂交错采样以抵消频率
 漂移）：
 
 | shape | split | fused | 加速 | e2e 加速 |
@@ -124,7 +124,7 @@ BW1100 实测（intra 阶段 = polynomial + inter 之和，两臂交错采样以
 这是下一步的着力点，不是流量问题。
 
 fixed 之前用的是 `BK=32`。`K=128` 时那是四趟扫过 q/k/g 的行，而 `BK=64` 只需
-两趟；该 kernel 是读带宽受限而非寄存器受限，所以宽 tile 是纯赚。BW1100 实测
+两趟；该 kernel 是读带宽受限而非寄存器受限，所以宽 tile 是纯赚。gfx938 实测
 输出 **bit-identical**（`Aqk`/`Akk` maxdiff 恰为 0），耗时：
 
 | shape | `BK=32` | `BK=64,s2` | 加速 |
@@ -136,7 +136,7 @@ fixed 之前用的是 `BK=32`。`K=128` 时那是四趟扫过 q/k/g 的行，而
 
 ## 5. 性能与证据
 
-BW1000_H、`H=24,T=8192,K=V=128`：
+HCU 实测，`H=24,T=8192,K=V=128`：
 
 | 逻辑路径 | Layout | Baseline XCU | 最终 XCU | 加速 | 有效 HBM GB/s（model） |
 |---|---|---:|---:|---:|---:|

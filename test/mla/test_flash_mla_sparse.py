@@ -22,7 +22,7 @@ import boltops.mla.triton.flash_mla_sparse as sparse_module
 from boltops.mla import flash_mla_sparse_fwd
 from boltops.mla.triton.flash_mla_sparse import (
     _config_match_score,
-    _device_model,
+    _device_arch,
     _supports_matrix_load,
 )
 
@@ -124,10 +124,9 @@ def test_flash_mla_sparse_tuned_config_schema():
     assert paths
     for path in paths:
         data = json.loads(path.read_text(encoding="utf-8"))
-        metadata = data["metadata"]
-        assert metadata["arch"] in path.name
-        device_model = metadata["device_name"].split(",", 1)[0]
-        assert device_model in path.name
+        arch = data["metadata"]["arch"]
+        assert path.name == f"flash_mla_sparse_{arch}.json"
+        assert sparse_module._load_device_configs(path.parent.name, arch) == data
         matches = [tuple(sorted(entry["match"].items())) for entry in data["configs"]]
         assert len(matches) == len(set(matches))
         for entry in data["configs"]:
@@ -137,7 +136,7 @@ def test_flash_mla_sparse_tuned_config_schema():
                 assert entry["speedup"] > 0
             else:
                 assert entry["evidence"]["kind"] == "static_range_materialization"
-            if metadata["device_name"] == "K100_AI":
+            if arch == "gfx928":
                 assert "SPLIT_KV" in entry["config"]
                 assert "SORT_INDICES" in entry["config"]
                 assert "SPLIT_KV_POLICY" not in entry["config"]
@@ -187,7 +186,7 @@ def test_k100_static_tuned_configs(
         / "triton"
         / "configs"
         / "triton_3_6"
-        / "flash_mla_sparse_gfx928_K100_AI.json"
+        / "flash_mla_sparse_gfx928.json"
     )
     entries = json.loads(path.read_text(encoding="utf-8"))["configs"]
     shape = {
@@ -240,7 +239,7 @@ def test_k100_static_sort_indices_buckets(
         / "triton"
         / "configs"
         / "triton_3_6"
-        / "flash_mla_sparse_gfx928_K100_AI.json"
+        / "flash_mla_sparse_gfx928.json"
     )
     entries = json.loads(path.read_text(encoding="utf-8"))["configs"]
     shape = {
@@ -263,9 +262,12 @@ def test_k100_static_sort_indices_buckets(
     assert selected[1]["SORT_INDICES"] is sort_indices
 
 
-def test_device_model_excludes_platform_description():
-    assert _device_model("BW200, UBB BW1000") == "BW200"
-    assert _device_model("Product Name") == "Product_Name"
+def test_device_arch_uses_runtime_isa(monkeypatch):
+    monkeypatch.setattr(
+        torch.cuda, "get_device_properties",
+        lambda _index: SimpleNamespace(gcnArchName="gfx938:sramecc+:xnack-"),
+    )
+    assert _device_arch(torch.device("cuda:0")) == "gfx938"
 
 
 def test_missing_tuned_config_warns_once(monkeypatch, tmp_path):
@@ -274,8 +276,8 @@ def test_missing_tuned_config_warns_once(monkeypatch, tmp_path):
     monkeypatch.setattr(sparse_module, "_CONFIG_ROOT", tmp_path)
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        sparse_module._load_device_configs("triton_3_6", "gfx928", "Missing")
-        sparse_module._load_device_configs("triton_3_6", "gfx928", "Missing")
+        assert sparse_module._load_device_configs("triton_3_6", "gfx928") == {}
+        assert sparse_module._load_device_configs("triton_3_6", "gfx928") == {}
     assert len(caught) == 1
     assert "file is missing" in str(caught[0].message)
 
@@ -284,8 +286,8 @@ def test_unmatched_tuned_config_warns_once(monkeypatch):
     sparse_module._warn_config_once.cache_clear()
     monkeypatch.setattr(
         sparse_module,
-        "_device_identity",
-        lambda _device: ("gfx928", "K100_AI"),
+        "_device_arch",
+        lambda _device: "gfx928",
     )
     monkeypatch.setattr(
         sparse_module,

@@ -31,7 +31,7 @@ RCP_LN2 = 1.4426950408889634
 cdiv = triton.cdiv
 next_power_of_2 = triton.next_power_of_2
 
-# Offline candidates retained on BW1000_H.  The new recompute/output champions
+# Offline candidates for HCU. The new recompute/output champions
 # were selected at B=1, T=8192, H=24, K=V=128; wrappers select one config
 # directly and never run online autotuning.
 RECOMPUTE_W_U_FWD_CONFIGS = (
@@ -44,7 +44,7 @@ CHUNK_GLA_FWD_O_CONFIGS = (
     {"BK": 128, "BV": 128, "num_warps": 8, "num_stages": 2},
     {"BK": 64, "BV": 64, "num_warps": 8, "num_stages": 2},
 )
-# Retuned on BW1100 (72 CU) against a torch reference over
+# Retuned on gfx938 (72 CU) against a torch reference over
 # BS x num_warps x num_stages.  The kernel is latency-bound rather than
 # bandwidth-bound (33% of HBM roofline at its best), and a single wavefront
 # per program wins at every measured shape: widening to 2-8 warps splits the
@@ -109,7 +109,7 @@ def static_chunk_gla_fwd_o_config(
 ) -> dict:
     del T, H, is_varlen
     if K >= 128 and V >= 128:
-        # On BW200, the output kernel is large enough at the model shape to
+        # On gfx936, the output kernel is large enough at the model shape to
         # benefit from twice the wavefront-level parallelism.  The BK=128 /
         # BV=128 tile is unchanged; only the launch width moves from 4 to 8
         # warps.  The smaller-tile candidate is slower because it increases
@@ -173,9 +173,8 @@ def get_kda_gate_fwd_config(
 def static_kda_gate_fwd_config(T: int, H: int, _D: int) -> dict:
     if H <= 3 or T <= 512:
         return KDA_GATE_FWD_CONFIGS[0]
-    # ``T`` is flattened B*T at this call site.  Long prefill launches on
-    # BW1000_H favors the smaller BT32 tile; the BT64/BT128 choices remain for
-    # medium decode-like launches.
+    # ``T`` is flattened B*T at this call site. Long prefill benchmarks
+    # favored the smaller BT32 tile; medium decode-like launches use BT64/BT128.
     if T >= 8192:
         return KDA_GATE_FWD_CONFIGS[0]
     return KDA_GATE_FWD_CONFIGS[1]
@@ -220,7 +219,7 @@ def _use_kda_state_output_fused(
         # the device at small N*H.  The tile is now chosen from N*H (see
         # get_fused_state_output_config), which keeps the grid near one CU
         # wave at every head count, and fusion wins throughout.  Measured on
-        # BW1100 (72 CU) at T=16384 -- the worst case for the fused path,
+        # gfx938 (72 CU) at T=16384 -- the worst case for the fused path,
         # since it has the most serial chunks and no chunk-level parallelism
         # to lose -- split/fused is 1.25x at N*H=2, 1.37x at 8, 1.48x at 16,
         # 1.66x at 32 and 1.65x at 48.
@@ -1438,7 +1437,7 @@ def chunk_kda_with_fused_gate(
     # The fixed-schedule prefill is single-sequence: route pooled or
     # in-place state through the standard pipeline instead.  The T window is
     # ``can_run_prefill_optimized``'s own (K1_CHUNK <= T <= 16384): measured on
-    # BW1100 the fixed schedule beats the chunk pipeline at every H in
+    # gfx938 the fixed schedule beats the chunk pipeline at every H in
     # {8, 24, 64} and every T in {1024..16384} -- by 13-31% at H=24, 23-49%
     # at H=8 and 36-50% at H=64 end to end -- so there is no early T cutoff.
     if (

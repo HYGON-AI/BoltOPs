@@ -6,7 +6,7 @@ Backend Optimized Low-latency Triton/TileLang Operators
 
 ## Introduction
 
-**BoltOPs** (*Backend Optimized Low-latency Triton/TileLang Operators*) is the AI Compiler team's high-performance operator library for Hygon HCU. The name also nods to the **lightning bolt** — low latency and lightning-fast execution by design. It delivers production-ready, benchmark-driven kernels written in Triton, TileLang, and other DSLs behind clean Python APIs, giving inference frameworks and model-side callers tuned HCU throughput without backend-specific glue.
+**BoltOPs** (*Backend Optimized Low-latency Triton/TileLang Operators*) is the AI Compiler team's high-performance operator library for HCU. The name also nods to the **lightning bolt** — low latency and lightning-fast execution by design. It delivers production-ready, benchmark-driven kernels written in Triton, TileLang, and other DSLs behind clean Python APIs, giving inference frameworks and model-side callers tuned HCU throughput without backend-specific glue.
 
 The library focuses on latency-critical fused operators, correctness-first validation, and deployment-friendly packaging: fast paths where they matter, minimal friction where callers integrate.
 
@@ -32,7 +32,7 @@ pip install -e ".[all]"             # Triton + TileLang
 # boltops-fused-moe-tune-cli <device_name> <test_type> [--benchmark]
 ```
 
-Dependencies: `torch`; Triton ops also need a working Triton install (Hygon build). For MoE tuning see
+Dependencies: `torch`; Triton ops also need a working Triton install (HCU build). For MoE tuning see
 `[docs/ops/fused_moe/fused_moe.md](docs/ops/fused_moe/fused_moe.md)` and
 `[tune_moe_triton_user_guide.md](boltops/tools/fused_moe_triton_tune/tune_moe_triton_user_guide.md)`.
 

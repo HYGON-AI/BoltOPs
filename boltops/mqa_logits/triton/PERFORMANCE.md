@@ -1,6 +1,6 @@
 # FP8 / Half MQA Logits — Performance Notes
 
-Measured primarily on **BW1100 / gfx938**. Prefer kernel-only timing with
+Measured primarily on **gfx938 / gfx938**. Prefer kernel-only timing with
 preallocated ``D_out`` (CUDA events / Triton’s `do_bench`) so host alloc does
 not dominate short shapes.
 
@@ -28,8 +28,8 @@ BN (exact ``by_shape``, then optional ``by_region`` / ``by_seq_kv``). Half Gluon
 
 ## gfx946 (gem5)
 
-``fangzx_boltops`` / ``GPU_CHIP=sb``. Speedup from host wall-clock after
-synchronize; TFLOPS from sim/kernel event time on the same probes. Logical
+Speedup from host wall-clock after synchronize; TFLOPS from sim/kernel event
+time on the same probes. Logical
 FLOPs ≈ ``2·M·H·D·N`` (full window, D=128). Probe shapes only.
 
 | Path | vs prior default |
@@ -57,7 +57,7 @@ preallocated `D_out`.
 
 Float8 auto meets ≥1.00× HIPC on all 54 grid points under ``by_region``
 dispatch (short-KV stays on **row**; min ~1.03× on tiny ``16×66 H=64``).
-Refreshed on BW1100 after defaulting ``assume_no_nans=1`` (was ~1.27× geo
+Refreshed on gfx938 after defaulting ``assume_no_nans=1`` (was ~1.27× geo
 before that flip). Coarse ``by_region`` still avoids shipping an exact hipc
 shape table.
 
@@ -142,7 +142,7 @@ HIP_VISIBLE_DEVICES=0 python3 boltops/mqa_logits/triton/tune_mqa_logits_half_row
   (historically 51/54 ok; `{16,32,64}×66 H=8` row compile fail on some setups).
 * FP8 prefill defaults ``assume_no_nans=1`` (HIP ``no-nans-fp-math``), same
   finite-math contract as half / hipc; mid/large shapes measured
-  ~1.15–1.19× vs off on BW1100 (bn/gluon; row ~flat).
+  ~1.15–1.19× vs off on gfx938 (bn/gluon; row ~flat).
 
 ## Paged decode (FP8)
 

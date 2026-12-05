@@ -16,15 +16,7 @@ from boltops.utility.triton_capability import get_triton_capabilities
 from boltops.tools.fused_moe_triton_tune.common import tune_module_name
 
 
-VALID_DEVICE_NAMES = {"zd", "bmz", "nmz", "yy", "sb"}
-# Site code → GPU ISA used in MoE JSON filenames (arch=...).
-DEVICE_ARCH_MAP = {
-    "zd": "gfx928",
-    "bmz": "gfx936",
-    "nmz": "gfx938",
-    "yy": "gfx92a",
-    "sb": "gfx946",
-}
+VALID_ARCHES = {"gfx928", "gfx936", "gfx938", "gfx92a", "gfx946"}
 VALID_TEST_TYPES = {
     "mxfp4",
     "mxfp8",
@@ -616,7 +608,8 @@ def expected_json_names(
     top_k: int,
     block_shape: tuple[int, int] | None = None,
 ) -> tuple[str, str]:
-    arch = DEVICE_ARCH_MAP[device_name]
+    if device_name not in VALID_ARCHES:
+        raise KeyError(device_name)
 
     if test_type == "bf16":
         suffix0 = ""
@@ -654,7 +647,7 @@ def expected_json_names(
     else:  # pragma: no cover
         raise ValueError(f"未知 test_type: {test_type}")
 
-    base = f"E={local_e},N={local_n},K={K},topk={top_k},arch={arch}"
+    base = f"E={local_e},N={local_n},K={K},topk={top_k},arch={device_name}"
     return f"{base}{suffix0}.json", f"{base}{suffix1}.json"
 
 
@@ -663,7 +656,10 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="MoE autotune/training CLI (Python replacement for run_test_moe_training.sh)"
     )
-    parser.add_argument("device_name", choices=sorted(VALID_DEVICE_NAMES))
+    parser.add_argument(
+        "device_name", metavar="arch", choices=sorted(VALID_ARCHES),
+        help="GPU architecture (%(choices)s)",
+    )
     parser.add_argument("test_type", choices=sorted(VALID_TEST_TYPES))
     moe_group = parser.add_argument_group("核心 MoE 参数（常用）")
     runtime_group = parser.add_argument_group("运行与调度参数（高级）")
@@ -1050,7 +1046,7 @@ def main() -> int:
     if not patch_check_ok:
         print(
             "错误: autotune patch 环境检查失败。可尝试：\n"
-            "  1) 使用统一入口命令: boltops-fused-moe-tune-cli <device_name> <test_type>\n"
+            "  1) 使用统一入口命令: boltops-fused-moe-tune-cli <arch> <test_type>\n"
             "  2) 检查 boltops 包可导入: python -c \"import boltops; print(boltops.__file__)\"\n"
             "  3) 检查 patch: python -c \"import boltops.tools.fused_moe_triton_tune.autotune_patches\"",
             file=sys.stderr,

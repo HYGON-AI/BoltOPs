@@ -130,7 +130,7 @@ Triangle Attention 测试覆盖算子输出、混合 bias dtype、配置回退�
 553,246,848 个输出元素，按上述容差统计为零失败。结果来自合成输入，
 不等同于完整模型精度。
 
-在空闲 BW200 gfx936 上，已有以下 GPU event 中位数（毫秒）：
+在空闲 gfx936 上，已有以下 GPU event 中位数（毫秒）：
 
 | Case | Triangle Attention | 配对 PyTorch 表达式 |
 |---|---:|---:|

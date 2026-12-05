@@ -16,7 +16,7 @@
 
 **适用对象**
 
-- 需要在 `nmz/bmz/zd/yy` 机器上执行 Triton fused_moe autotune 的项目人员
+- 需要在 HCU 设备上执行 Triton fused_moe autotune 的项目人员
 - 需要生成 MoE 配置 JSON 并回归性能/精度的项目与验证人员
 - 一线支持与问题定位人员
 
@@ -56,22 +56,14 @@
 安装形态统一约定（推荐）：
 
 1. 仓库根：`pip install -e ".[tune]"`（或安装带 `tune` extra 的 wheel）
-2. 直接执行：`boltops-fused-moe-tune-cli <device_name> <test_type> ...`
+2. 直接执行：`boltops-fused-moe-tune-cli <arch> <test_type> ...`
 
-> **CLI 站点码 vs 配置 arch**：命令行第一个位置参数仍是机房/站点码
-> （`nmz`/`bmz`/`zd`/`yy`），用于日志目录命名；写入/查找的 MoE JSON
-> 文件名则使用 GPU ISA `arch=`（不再使用产品名 `device_name=BW*`）。
+> **CLI 架构参数**：第一个位置参数取 `gfx928`、`gfx936`、`gfx938`、
+> `gfx92a` 或 `gfx946`。日志目录和 MoE 配置 JSON 文件名都使用该架构号。
 >
-> | `device_name`（CLI） | JSON 中的 `arch=` |
-> |---|---|
-> | `zd` | `gfx928` |
-> | `bmz` | `gfx936` |
-> | `nmz` | `gfx938` |
-> | `yy` | `gfx92a` |
->
-> 例：`boltops-fused-moe-tune-cli nmz bf16` → 生成/期望
-> `E=...,N=...,K=...,topk=...,arch=gfx938.json`；日志目录仍为
-> `logs_nmz_bf16_tp*`。
+> 例：`boltops-fused-moe-tune-cli gfx938 bf16` → 生成/期望
+> `E=...,N=...,K=...,topk=...,arch=gfx938.json`；日志目录为
+> `logs_gfx938_bf16_tp*`。
 
 ### 2.1 Triton capability
 
@@ -141,7 +133,7 @@
 ### 4.1 最简训练命令
 
 ```bash
-boltops-fused-moe-tune-cli nmz int8_channel
+boltops-fused-moe-tune-cli gfx938 int8_channel
 ```
 
 ### 4.2 先看日志判断是否需要训练（推荐）
@@ -170,7 +162,7 @@ boltops-fused-moe-tune-cli nmz int8_channel
 ### 4.4 benchmark-only 命令
 
 ```bash
-boltops-fused-moe-tune-cli nmz int8_channel --benchmark
+boltops-fused-moe-tune-cli gfx938 int8_channel --benchmark
 ```
 
 该模式只跑 benchmark，不执行训练步骤。
@@ -182,7 +174,7 @@ boltops-fused-moe-tune-cli nmz int8_channel --benchmark
 ### 阶段A：训练并生成配置（默认包含 benchmark）
 
 ```bash
-boltops-fused-moe-tune-cli nmz int8_channel \
+boltops-fused-moe-tune-cli gfx938 int8_channel \
   --tp-list 1,2,4,8 \
   --num-experts 256 \
   --hidden-size-default 2048 \
@@ -202,7 +194,7 @@ CSV 补测会重置为单设备、单运行分组，不继承训练的多卡分�
 ### 阶段B（可选）：benchmark-only 复核
 
 ```bash
-boltops-fused-moe-tune-cli nmz int8_channel \
+boltops-fused-moe-tune-cli gfx938 int8_channel \
   --tp-list 1,2,4,8 \
   --num-experts 256 \
   --hidden-size-default 2048 \
@@ -290,7 +282,7 @@ boltops-fused-moe-tune-cli nmz int8_channel \
 示例：
 
 ```bash
-boltops-fused-moe-tune-cli nmz int8 --kill
+boltops-fused-moe-tune-cli gfx938 int8 --kill
 ```
 
 补充：
@@ -318,9 +310,9 @@ boltops-fused-moe-tune-cli nmz int8 --kill
 
 每个 TP 独立日志目录：
 
-- `logs_<device_name>_<test_type>_tp<tp>`（此处 `device_name` 仍是站点码，如 `nmz`）
+- `logs_<arch>_<test_type>_tp<tp>`，其中 `arch` 为命令行的架构号。
 
-配置 JSON 文件名使用 `arch=`（由站点码映射，见 §2），例如：
+配置 JSON 文件名使用命令行传入的 `arch=`，例如：
 
 - `E=256,N=384,K=4096,topk=8,arch=gfx938.json`
 - `E=256,N=384,K=4096,topk=8,arch=gfx938,is_bottom=True.json`
@@ -366,19 +358,19 @@ boltops-fused-moe-tune-cli nmz int8 --kill
 最简训练：
 
 ```bash
-boltops-fused-moe-tune-cli <device_name> <test_type>
+boltops-fused-moe-tune-cli <arch> <test_type>
 ```
 
 多 TP 训练：
 
 ```bash
-boltops-fused-moe-tune-cli <device_name> <test_type> --tp-list 1,2,4,8
+boltops-fused-moe-tune-cli <arch> <test_type> --tp-list 1,2,4,8
 ```
 
 手工指定设备段：
 
 ```bash
-boltops-fused-moe-tune-cli <device_name> <test_type> \
+boltops-fused-moe-tune-cli <arch> <test_type> \
   --device-start-id 0 \
   --device-count 4
 ```
@@ -386,7 +378,7 @@ boltops-fused-moe-tune-cli <device_name> <test_type> \
 benchmark-only：
 
 ```bash
-boltops-fused-moe-tune-cli <device_name> <test_type> --benchmark
+boltops-fused-moe-tune-cli <arch> <test_type> --benchmark
 ```
 
 标准训练命令示例：
@@ -394,7 +386,7 @@ boltops-fused-moe-tune-cli <device_name> <test_type> --benchmark
 `int8`（block，默认 `block_shape=128,128`）
 
 ```bash
-boltops-fused-moe-tune-cli <device_name> int8 \
+boltops-fused-moe-tune-cli <arch> int8 \
   --tp-list 1,2,4,8 \
   --num-experts 256 \
   --hidden-size-default 2048 \
@@ -405,7 +397,7 @@ boltops-fused-moe-tune-cli <device_name> int8 \
 `int8` + `gelu_tanh`
 
 ```bash
-boltops-fused-moe-tune-cli <device_name> int8 \
+boltops-fused-moe-tune-cli <arch> int8 \
   --tp-list 1,2,4,8 \
   --num-experts 256 \
   --hidden-size-default 2048 \
@@ -417,7 +409,7 @@ boltops-fused-moe-tune-cli <device_name> int8 \
 `fp8_channel`（channel）
 
 ```bash
-boltops-fused-moe-tune-cli <device_name> fp8_channel \
+boltops-fused-moe-tune-cli <arch> fp8_channel \
   --tp-list 1,2,4,8 \
   --num-experts 256 \
   --hidden-size-default 2048 \
@@ -428,7 +420,7 @@ boltops-fused-moe-tune-cli <device_name> fp8_channel \
 `bf16`
 
 ```bash
-boltops-fused-moe-tune-cli <device_name> bf16 \
+boltops-fused-moe-tune-cli <arch> bf16 \
   --tp-list 1,2,4,8 \
   --num-experts 256 \
   --hidden-size-default 2048 \
@@ -439,7 +431,7 @@ boltops-fused-moe-tune-cli <device_name> bf16 \
 `w4a16`（对应 `test_type=int4`，`group_size` 固定为 `64`，`has_zp` 固定为 `True`）
 
 ```bash
-boltops-fused-moe-tune-cli <device_name> int4 \
+boltops-fused-moe-tune-cli <arch> int4 \
   --tp-list 1,2,4,8 \
   --num-experts 256 \
   --hidden-size-default 2048 \

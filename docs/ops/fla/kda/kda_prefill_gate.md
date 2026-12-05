@@ -55,7 +55,7 @@ gk, beta = fused_kda_gate_chunk_cumsum(
 
 - `fused_kda_gate` 使用 `kda_gate_fwd_kernel`，按 `BT=32/64/128` 选择；
 - `fused_kda_gate_chunk_cumsum` 使用 `kda_gate_chunk_cumsum_vector_kernel`，
-  保留 `BS32/w2`、`BS32/w4`、`BS64/w2`，BW1000_H 主 shape 选择 `BS64/w2`；
+  保留 `BS32/w2`、`BS32/w4`、`BS64/w2`，主测试 shape 选择 `BS64/w2`；
 - softplus 的显式 `1/beta` 在后端支持时使用 `tl.fdiv_fast`；有界 sigmoid 不能
   用 `fdiv_fast` 替换；
 - 不满足 shape、dtype、stride 或 packed 边界条件时回退 upstream-compatible
@@ -63,7 +63,7 @@ gk, beta = fused_kda_gate_chunk_cumsum(
 
 ## 5. 性能与证据
 
-BW1000_H、`H=24,T=8192,K=V=128` 的 XCU dispatch time：
+HCU 上 `H=24,T=8192,K=V=128` 的 XCU dispatch time：
 
 | 子路径 | Layout | Baseline XCU | 最终 XCU | 加速 | 有效 HBM GB/s（model） |
 |---|---|---:|---:|---:|---:|

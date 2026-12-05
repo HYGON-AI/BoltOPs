@@ -130,15 +130,15 @@ def fused_experts(
 
 ```bash
 # 训练 + 生成 configs/triton_<capability> JSON + Step4 正确性/性能
-boltops-fused-moe-tune-cli <device_name> <test_type>
-# 例：boltops-fused-moe-tune-cli nmz bf16
-#     boltops-fused-moe-tune-cli nmz int8_channel --num-experts 256 --top-k 8
+boltops-fused-moe-tune-cli <arch> <test_type>
+# 例：boltops-fused-moe-tune-cli gfx938 bf16
+#     boltops-fused-moe-tune-cli gfx938 int8_channel --num-experts 256 --top-k 8
 
 # 仅测速 / 复核（复用已有 JSON，不重新 autotune）
-boltops-fused-moe-tune-cli <device_name> <test_type> --benchmark
+boltops-fused-moe-tune-cli <arch> <test_type> --benchmark
 
 # 只看参数计划
-boltops-fused-moe-tune-cli nmz bf16 --dry-run
+boltops-fused-moe-tune-cli gfx938 bf16 --dry-run
 ```
 
 wheel、普通安装和 editable 安装均可在任意目录执行，日志写到当前工作目录。
@@ -199,10 +199,10 @@ K 模糊回退：`KMin=2048,KMod=1024,topk=8`。
 
 | 设备 / 类型 | 配置复用 | 验证 M | 最大退化 | 结论 |
 |---|---|---|---:|---|
-| BMZ gfx936 / BF16 E128 N192 | K4096/topk8 → K3072/topk8 | 1、16、256、2048、8192、16384 | 5.46% | 历史实验通过；本次重训后仍采用保守的 KMin=4096 |
-| NMZ gfx938 / FP8 channel E256 N320 | K7168/topk8 → K8192/topk4 | 1、16、256、2048、8192、16384 | 21.42%（M=1） | 不通过，不开放 topk4 模糊匹配 |
+| gfx936 / BF16 E128 N192 | K4096/topk8 → K3072/topk8 | 1、16、256、2048、8192、16384 | 5.46% | 历史实验通过；本次重训后仍采用保守的 KMin=4096 |
+| gfx938 / FP8 channel E256 N320 | K7168/topk8 → K8192/topk4 | 1、16、256、2048、8192、16384 | 21.42%（M=1） | 不通过，不开放 topk4 模糊匹配 |
 
-NMZ 失败项中，除 M=1 外其余各点退化为 4.79%、1.07%、-0.81%、0.37%、
+gfx938 失败项中，除 M=1 外其余各点退化为 4.79%、1.07%、-0.81%、0.37%、
 -1.17%，但范围判定取逐 M 最坏值，因此仍按失败处理。该验证用于控制范围，
 不把临时生成的 K8192/topk4 精确配置提交到仓库。
 

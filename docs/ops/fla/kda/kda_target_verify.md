@@ -162,7 +162,7 @@ decode、TTFT/TPOT 和完整 tuning 仍属于第 8/11 节交付，不在本项 c
 
 一次内部探索性实测，还不是需求要求的完整 tuning 报告或端到端性能报告。
 
-- GPU：Hygon BW200 / `gfx936`
+- GPU：`gfx936`
 - Shape：Kimi K3 TP=8 local，`H=HV=12`，`K=V=128`
 - Request：`N=48`，varlen 等长切分
 - 输入：BF16；state/intermediate cache：FP32

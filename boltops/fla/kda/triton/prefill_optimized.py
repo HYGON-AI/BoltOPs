@@ -73,7 +73,7 @@ def _get_recurrence_launch_config(
     # 2.97/3.64, H=16 3.00/3.70, H=32 4.13/3.79, H=64 7.52/5.63 -- so the
     # crossover sits between H=16 and H=32, where 128/BV*H first covers the
     # 72 CUs well enough that halving the workspace traffic beats adding
-    # programs.  BW1100 prefers one warp for this dot-heavy recurrence; two
+    # programs.  gfx938 prefers one warp for this dot-heavy recurrence; two
     # warps increase VGPR pressure without adding useful work.  The time loop
     # keeps a two-record software pipeline at every T and every BV in this
     # policy -- dropping to one stage cost 20-25% (H=64/T=1024: 0.311 vs
@@ -112,11 +112,11 @@ def _resolve_segments(segments: int | None, H: int, T: int, nt: int) -> int:
     pass over all segments at once.  That is roughly three times the work for
     a critical path SEG times shorter, so it only pays where the unsegmented
     grid leaves the machine idle.  The grid is ``128/BV * H`` programs, so the
-    question is entirely about ``H``: BW1100 has 72 CUs, and H=8 at BV=16
+    question is entirely about ``H``: the tested gfx938 device has 72 CUs, and H=8 at BV=16
     offers 64 programs -- under one wave, with the whole machine waiting on a
     single dependency chain.
 
-    Measured end to end on BW1100 (best segment count against SEG=1, ms):
+    Measured end to end on gfx938 (best segment count against SEG=1, ms):
 
         H=4    T=8192  1.51 -> 0.61 (2.5x)   T=16384  3.00 -> 1.08 (2.8x)
         H=8    T=8192  1.56 -> 1.01 (1.5x)   T=16384  3.09 -> 1.85 (1.7x)
@@ -252,7 +252,7 @@ def _prefill_optimized_prepare_kernel(
 
     # Folding ``b_x`` into ``mqk``/``kr`` here is algebraically exact and does
     # shorten K2's loop-carried chain by one dot, but it was measured slower on
-    # BW1100 at every H<=32 (16384/H=32: 3.06 -> 3.52 ms best-config to
+    # gfx938 at every H<=32 (16384/H=32: 3.06 -> 3.52 ms best-config to
     # best-config): producing ``b_u`` from VALU ops instead of an MFMA forces a
     # real transpose before it can be an MFMA A-operand.  Keep the solve in K2.
 

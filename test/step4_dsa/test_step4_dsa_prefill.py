@@ -838,7 +838,7 @@ def test_sparse_prefill_fp8_kv_cache_matches_ref(k_scale: float, v_scale: float)
 # One case per entry of ``boltops/step4_dsa/triton/config/sparse_attn_prefill*``
 # (h_q=8, h_kv=1, d=192, topk=512 (+1 current region), region_size=8,
 # s_k=32768 -> cache_regions=4096).  Launch knobs not in the config JSON come
-# from the TP8 production cases (dsa-bw1100-tp8-production.jsonl):
+# from the TP8 production cases on gfx938:
 # scalar block_regions=16, tiled block_regions=4 / block_q=128.
 
 
@@ -852,10 +852,10 @@ class _PrefillBench:
 
 
 _PREFILL_BENCH_CASES = (
-    # sparse_attn_prefill_BW1100.json
+    # sparse_attn_prefill_gfx938.json
     [_PrefillBench("scalar", q, "bf16") for q in (1, 4, 8, 32, 64, 128, 512, 4096)]
     + [_PrefillBench("scalar", 128, "fp8")]
-    # sparse_attn_prefill_tiled_BW1100.json
+    # sparse_attn_prefill_tiled_gfx938.json
     + [_PrefillBench("tiled", 128, kv) for kv in ("bf16", "fp8")]
 )
 

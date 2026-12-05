@@ -2,7 +2,7 @@ Vendored Triton MQA logits sources:
 
 **Prefill / dense KV**
 
-- `fp8_mqa_logits.py` — hygon aiter lineage (row + BN-tile kernels).
+- `fp8_mqa_logits.py` — derived from the aiter HCU implementation (row + BN-tile kernels).
   **Internal** float8 kernels used by public ``triton_mqa_logits`` when
   ``kv_scales`` is provided (non-gfx946).
 - `mqa_logits_wasp.py` — **gfx946** WASP: float8 head-serial N-loop
@@ -23,7 +23,7 @@ Vendored Triton MQA logits sources:
 
 **Paged decode (FP8)**
 
-- `fp8_paged_mqa_logits.py` — hygon aiter ``pa_mqa_logits`` lineage;
+- `fp8_paged_mqa_logits.py` — derived from the aiter HCU ``pa_mqa_logits`` implementation;
   public ``triton_fp8_paged_mqa_logits`` / ``_stage1`` / ``_prepare`` /
   ``_build_bucket_schedule`` (``kv_block_size∈{1,64}``). gfx938 and gfx946
   block64 default to ``tl.matrix_load`` for K when the head count is a

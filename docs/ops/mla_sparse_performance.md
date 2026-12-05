@@ -41,6 +41,4 @@ matmul-equivalent work (`2 × Sq × Hq × topk × (576 + 512)`). They are not
 hardware-counter values. The available profiler sample (`Sq=1, topk=512`)
 reported 174.56 GB/s VL1 bandwidth and 2.991 TFLOP/s BF16 MMOP throughput.
 
-Source data: `hygon_tmp/triton36-k100ai-20260909/perf_eval_20260910/remote/current_benchmark.json`,
-`hygon_tmp/triton36-k100ai-20260909/block_dmodel_multisize_20260910/`, and
-`/xukang/temp/sparse_mla_multisize_promoted_20260911.json`.
+Source data: sparse MLA latency benchmarks and the multi-size sweep.

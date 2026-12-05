@@ -196,8 +196,8 @@ o, final_state = chunk_kda_with_fused_gate_fwd(
 - `output_final_state=True` 不再关闭 state/output fusion：融合 kernel 自己写出
   final state，与 split pipeline 的归约语义一致；fusion 现在只按 shape 选择
   （见 [kda/kda_prefill_state.md](./kda/kda_prefill_state.md)）；
-- 所有优化路径均有 shape/dtype/layout fallback，不能将某个 BW1000_H 配置当作
-  通用硬件上限。
+- 所有优化路径均有 shape/dtype/layout fallback，实测配置只适用于对应的
+  测试条件。
 
 ## 7. 正确性测试
 
@@ -275,7 +275,7 @@ key 包含 `B` 和 `dtype`；inter-solve key 还包含 `safe_gate` / `fuse_diag`
 `t4096` 没有收益，保留配置是为了覆盖该规模并记录实测结果；后续可按新硬件
 或新 candidate 重新调优。
 
-`gfx938/bf16`（BW1100，72 CU）已在 8 个 preset 上全量调优（每 kernel
+`gfx938/bf16`（gfx938，72 CU）已在 8 个 preset 上全量调优（每 kernel
 24-36 个 candidate，correctness smoke 全部通过）。该机器是共享主机，e2e
 wall-clock 受周期性平台干扰（秒级 1-3x 尖峰）不可复现，因此下表只收录
 **同一测量窗口内** per-kernel 对 static fallback 的对比，且要求跨两次独立
@@ -311,7 +311,7 @@ static selector 在 gfx938 上的两个明显短板正是调优的主要收益�
 * state 递推的工作量 ∝ `T/BT x K x V`——每个 chunk 都要更新一次 `[V,K]` 的
   h 累加器，代价与 BT 基本无关，所以 **BT 越小越贵**，且是线性变贵。
 
-state 阶段是最大单项开销，于是它主导了结论。BW1100 `T=16384,K=V=128`，用
+state 阶段是最大单项开销，于是它主导了结论。gfx938 `T=16384,K=V=128`，用
 BT-agnostic 的通用 state 路径（`chunk_gated_delta_rule_fwd_h` + `chunk_gla_fwd_o_gk`）
 实测：
 
@@ -337,16 +337,16 @@ BT=32 同样是净亏（约 +0.6 ms）。
 ## 10. Launch 开销与 `TRITON_FAST_JIT`
 
 Prefill 每次前向下发 8 个 Triton kernel。短序列下真正的瓶颈不是 GPU，而是
-host 侧的下发开销：BW1100 上 `T=512, H=16, K=V=128` 的 device 时间约 0.25 ms，
+host 侧的下发开销：gfx938 上 `T=512, H=16, K=V=128` 的 device 时间约 0.25 ms，
 而 `JITFunction.run` 要花 0.72 ms，其中绝大部分是 Triton 每次 launch 的参数
 specialization（每次前向调用 45 次 `get_tensor_specialization`）。
 
-Hygon 后端提供了 Cython binder + saved-kernel 磁盘缓存来绕过这一步，由
+HCU 后端提供了 Cython binder + saved-kernel 磁盘缓存来绕过这一步，由
 `TRITON_FAST_JIT=1` 开启。该变量在 `import triton` 时把 `triton.jit` 整体替换
 成快速版本，因此本仓库的 kernel 只要写普通的 `@triton.jit` 就会自动受益，不需要
 任何额外开关；注意它必须在 `import triton` **之前**设置。
 
-实测（BW1100，`T=512, H=16, K=V=128`，单次前向 host 下发时间）：
+实测（gfx938，`T=512, H=16, K=V=128`，单次前向 host 下发时间）：
 
 | | enqueue |
 |---|---|

@@ -131,7 +131,7 @@ expected = torch.matmul(probs.unsqueeze(1), values).squeeze(1)
 - Grid 为 `(num_tokens,)`，每个 Triton program 处理一个 token。
 - `BLOCK_D=next_power_of_2(hidden_size)`；超出 `D` 的 lane 使用 mask。
 - source 数为 `num_blocks+1`，最后一路固定为 prefix。
-- BW1100 离线静态配置共三组：小 token 使用 `(BLOCK_L=4,w8,s2)`；大 token
+- gfx938 离线静态配置共三组：小 token 使用 `(BLOCK_L=4,w8,s2)`；大 token
   且 block 数为 2～3 使用 `(BLOCK_L=4,w4,s2)`；其余大 token 使用
   `(BLOCK_L=2,w4,s2)`。源码不使用 `@triton.autotune`。
 - `T>=320,num_blocks>=4` 使用 lazy-prefix sibling，只在 constexpr 最后一个
@@ -153,7 +153,7 @@ expected = torch.matmul(probs.unsqueeze(1), values).squeeze(1)
 Token sweep 与 block sweep 共享的 `T=4096,num_blocks=5` 只运行一次，因此总计
 17 组 benchmark。
 
-## 附录 E. BW1100 离线调优记录
+## 附录 E. gfx938 离线调优记录
 
 ### E.1 静态配置
 

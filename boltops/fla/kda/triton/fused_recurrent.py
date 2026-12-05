@@ -21,7 +21,7 @@ cdiv = triton.cdiv
 next_power_of_2 = triton.next_power_of_2
 
 
-# Offline-tuned on BW1000_H, BF16/FP32, D=128.  These candidate sets cover
+# Offline-tuned with BF16/FP32, D=128. These candidate sets cover
 # decode (tokens, heads)={(1,3),(4,3),(6,3/6/24/96),(8,12),(16,24)}.
 KDA_GATE_BETA_CONFIGS = (
     {"BT": 2, "num_warps": 2, "num_stages": 3},  # T=1 and T=6

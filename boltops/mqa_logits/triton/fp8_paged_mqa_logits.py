@@ -7,7 +7,7 @@
 Public entries: ``triton_fp8_paged_mqa_logits`` and
 ``triton_fp8_paged_mqa_logits_stage1`` (re-exported from ``boltops.mqa_logits``).
 
-Vendored from hygon aiter ``aiter.ops.triton.attention.pa_mqa_logits``
+Vendored from the HCU version of ``aiter.ops.triton.attention.pa_mqa_logits``
 (JIT ``_deepgemm_fp8_paged_mqa_logits`` in ``_triton_kernels``). Formula matches
 DeepGEMM / vLLM paged decode path. gfx938 and gfx946 ``kv_block_size=64``
 load K with ``tl.matrix_load`` when the head count is a multiple of 16;

@@ -43,7 +43,7 @@ sequence 的有效范围内计算。`Aqk` 上三角和尾部 padding 不读取�
 
 ## 5. 性能与证据
 
-BW1000_H、`H=24,T=8192,K=V=128`：
+HCU 实测，`H=24,T=8192,K=V=128`：
 
 | Layout | Baseline XCU | 最终 XCU | 加速 | 有效 HBM GB/s（model） |
 |---|---:|---:|---:|---:|
