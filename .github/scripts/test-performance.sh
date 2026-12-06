@@ -6,6 +6,8 @@ shopt -s nullglob
 wheels=("${WHEEL_OUTPUT}"/*.whl)
 test "${#wheels[@]}" -eq 1
 "$PYTHON" -m pip install --force-reinstall --no-deps "${wheels[0]}"
+git config --global --add safe.directory "${CI_PROJECT_DIR}"
+git config --system --add safe.directory "${CI_PROJECT_DIR}" 2>/dev/null || true
 git checkout -B "${OPTEST_RUN_BRANCH}"
 
 touch "${CI_WORK_DIR}/optest-start"
