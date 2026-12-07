@@ -2943,6 +2943,10 @@ def _vllm_causal_conv1d_update_kernel(
         & (idx_feats < dim)[None, :]
     )  # token-index  # token-index  # feature-index
     loaded_x = tl.load(x_ptrs, mask_x, 0.0)
+    # Keep: tl.where below does not enforce ordering when its value operand is
+    # the result of a tl.load, so the barrier must stay (as in the fwd and
+    # sglang update kernels). Removing it miscompiles silently rather than
+    # failing loudly, so do not drop it while chasing a hang here.
     tl.debug_barrier()
 
     new_conv_state = tl.where(mask, conv_state, loaded_x)
@@ -3012,7 +3016,7 @@ def _vllm_causal_conv1d_update_kernel(
                 if j == 1:  # KERNEL_WIDTH-1:
                     matrix_w = w_col1
                     x_ptrs_1d = x_base_1d + idx_token * stride_x_token  # [BLOCK_N]
-                    matrix_x = tl.load(x_ptrs_1d, mask=mask_x_1d)
+                    matrix_x = tl.load(x_ptrs_1d, mask=mask_x_1d, other=0.0)
             elif KERNEL_WIDTH == 3:
                 if j == 1:
                     matrix_w = w_col1
@@ -3020,7 +3024,7 @@ def _vllm_causal_conv1d_update_kernel(
                 elif j == 2:
                     matrix_w = w_col2
                     x_ptrs_1d = x_base_1d + idx_token * stride_x_token  # [BLOCK_N]
-                    matrix_x = tl.load(x_ptrs_1d, mask=mask_x_1d)
+                    matrix_x = tl.load(x_ptrs_1d, mask=mask_x_1d, other=0.0)
             elif KERNEL_WIDTH == 4:
                 if j == 1:
                     matrix_w = w_col1
@@ -3031,7 +3035,7 @@ def _vllm_causal_conv1d_update_kernel(
                 elif j == 3:
                     matrix_w = w_col3
                     x_ptrs_1d = x_base_1d + idx_token * stride_x_token  # [BLOCK_N]
-                    matrix_x = tl.load(x_ptrs_1d, mask=mask_x_1d)
+                    matrix_x = tl.load(x_ptrs_1d, mask=mask_x_1d, other=0.0)
             elif KERNEL_WIDTH == 5:
                 if j == 1:
                     matrix_w = w_col1
@@ -3045,7 +3049,7 @@ def _vllm_causal_conv1d_update_kernel(
                 elif j == 4:
                     matrix_w = w_col4
                     x_ptrs_1d = x_base_1d + idx_token * stride_x_token  # [BLOCK_N]
-                    matrix_x = tl.load(x_ptrs_1d, mask=mask_x_1d)
+                    matrix_x = tl.load(x_ptrs_1d, mask=mask_x_1d, other=0.0)
             elif KERNEL_WIDTH == 6:
                 if j == 1:
                     matrix_w = w_col1
@@ -3062,7 +3066,7 @@ def _vllm_causal_conv1d_update_kernel(
                 elif j == 5:
                     matrix_w = w_col5
                     x_ptrs_1d = x_base_1d + idx_token * stride_x_token  # [BLOCK_N]
-                    matrix_x = tl.load(x_ptrs_1d, mask=mask_x_1d)
+                    matrix_x = tl.load(x_ptrs_1d, mask=mask_x_1d, other=0.0)
 
             acc += matrix_x * matrix_w  # [BLOCK_N]
 

@@ -455,7 +455,26 @@ def _update_varlen_torch(
     ``x`` is ``[num_tokens, dim]`` with sequences concatenated; each sequence
     is processed like a standard decode update and its rows are written back
     at ``[query_start_loc[i]:query_start_loc[i+1]]``.
+
+    Routed through ``_ref_on_cpu``: this oracle is FP32 by construction (the
+    suite passes FP32 weights), and on gfx946 MIOpen selects an FP32 Winograd
+    kernel for the depthwise conv1d whose code object needs gfx90a+. That
+    surfaces as a build error or a hang -- ``test_unified_update_varlen_decode``
+    hung here before the oracle was moved off the device, while the bf16
+    variant of the same call completes.
     """
+    return _ref_on_cpu(_update_varlen_torch_impl, 1, x, conv_state, weight,
+                       query_start_loc, conv_state_indices, activation)
+
+
+def _update_varlen_torch_impl(
+    x: torch.Tensor,
+    conv_state: torch.Tensor,
+    weight: torch.Tensor,
+    query_start_loc: torch.Tensor,
+    conv_state_indices: torch.Tensor,
+    activation: str | None = "silu",
+) -> torch.Tensor:
     num_tokens, dim = x.shape
     width = weight.shape[1]
     state_len = width - 1
