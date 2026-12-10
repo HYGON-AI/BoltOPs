@@ -178,8 +178,11 @@ def _captured_cu_seqlens(
         pytest.param(2, 128, 2, 2, 64, 64, 64, torch.bfloat16, id="fla-bf16"),
         pytest.param(2, 128, 2, 4, 64, 64, 64, torch.bfloat16, id="fla-gqa"),
         pytest.param(1, 256, 4, 4, 32, 32, 64, torch.float16, id="fla-fp16"),
+        pytest.param(1, 64, 1, 2, 64, 64, 64, torch.float16, id="full-chunk-fp16"),
         pytest.param(2, 95, 1, 4, 48, 80, 32, torch.bfloat16, id="partial-chunk"),
         pytest.param(1, 65, 2, 4, 256, 256, 64, torch.bfloat16, id="d256"),
+        pytest.param(2, 65, 1, 2, 192, 64, 64, torch.bfloat16, id="split-key-tiles"),
+        pytest.param(2, 65, 1, 2, 64, 192, 64, torch.bfloat16, id="split-value-tiles"),
     ],
 )
 @GPU_REQUIRED
@@ -223,6 +226,32 @@ REAL_NETWORK_SHAPES = [
     pytest.param(12617, 3, 199, id="observed-t12617-nt199-n3"),
     pytest.param(13674, 3, 216, id="observed-max-t13674-nt216-n3"),
 ]
+
+
+@GPU_REQUIRED
+@pytest.mark.parametrize("varlen", [False, True])
+def test_recompute_ignores_nan_in_tail_matrix_padding(varlen):
+    """A's unused BT columns must never participate in a tail contraction."""
+    lengths = [65, 129] if varlen else [65]
+    offsets = [0]
+    for length in lengths:
+        offsets.append(offsets[-1] + length)
+    cu_seqlens = (
+        torch.tensor(offsets, device=DEVICE, dtype=torch.int32) if varlen else None
+    )
+    inputs = _make_inputs(
+        1, sum(lengths), 2, 4, 128, 128, 64, torch.bfloat16,
+        cu_seqlens, beta_dtype=torch.float32,
+    )
+    A = inputs[-1]
+    for bos, eos in zip(offsets, offsets[1:]):
+        tail = (eos - bos) % 64
+        if tail:
+            A[:, eos - tail:eos, :, tail:] = float("nan")
+    expected = recompute_w_u_fwd_torch(*inputs, cu_seqlens=cu_seqlens)
+    actual = recompute_w_u_fwd(*inputs, cu_seqlens=cu_seqlens)
+    for result, reference in zip(actual, expected):
+        _assert_fla_close(result, reference)
 
 
 @GPU_REQUIRED
@@ -284,6 +313,35 @@ def test_fixed_config_selection():
     assert _select_recompute_w_u_config(128, 128)["BV"] == 128
     assert _select_recompute_w_u_config(192, 64)["BK"] == 128
     assert _select_recompute_w_u_config(256, 256)["BV"] == 256
+
+
+@pytest.mark.parametrize("varlen", [False, True])
+def test_recompute_keeps_single_fused_launch(varlen, monkeypatch):
+    """Guard the fused launch and head-first scheduling against regressions."""
+    module = importlib.import_module('boltops.fla.gdn.triton.recompute_w_u')
+    calls = []
+
+    class Capture:
+        def __getitem__(self, grid):
+            def launch(**kwargs):
+                calls.append((grid, kwargs))
+            return launch
+
+    monkeypatch.setattr(module, 'recompute_w_u_fwd_gdn_kernel', Capture())
+    monkeypatch.setattr(module, 'recompute_w_u_fwd_gdn_kernel_head_first', Capture())
+    k = torch.empty(1, 65, 2, 128, dtype=torch.bfloat16)
+    v = torch.empty(1, 65, 4, 128, dtype=torch.bfloat16)
+    beta = torch.empty(1, 65, 4)
+    gates = torch.empty_like(beta)
+    A = torch.empty(1, 65, 4, 64, dtype=torch.bfloat16)
+    cu = torch.tensor([0, 65], dtype=torch.int32) if varlen else None
+    indices = torch.tensor([[0, 0], [0, 1]], dtype=torch.int32) if varlen else None
+    w, u = module.recompute_w_u_fwd_gdn(k, v, beta, gates, A, cu, indices)
+    assert len(calls) == 1
+    grid, arguments = calls[0]
+    assert grid == ((4, 2) if varlen else (2, 4))
+    assert arguments['w'] is w and arguments['u'] is u
+    assert arguments['FULL_CHUNK'] is False
 
 
 # ---------------------------------------------------------------------------

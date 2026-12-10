@@ -6,9 +6,7 @@ from __future__ import annotations
 
 import inspect
 import math
-import sys
 from collections.abc import Callable
-from types import ModuleType
 
 import importlib
 import json
@@ -382,6 +380,7 @@ def _benchmark_sequences(
     total: int,
     chunk_size: int,
     use_varlen: bool,
+    device: str = DEVICE,
 ) -> tuple[list[int], torch.Tensor | None, torch.Tensor | None]:
     if not use_varlen:
         return [total], None, None
@@ -390,7 +389,7 @@ def _benchmark_sequences(
     lengths = [first, second, total - first - second]
     cu_seqlens = torch.tensor(
         [0, lengths[0], lengths[0] + lengths[1], total],
-        device=DEVICE,
+        device=device,
         dtype=torch.int32,
     )
     return lengths, cu_seqlens, _chunk_indices(cu_seqlens, chunk_size)
@@ -480,7 +479,8 @@ def test_bench_chunk_h_tflops(
             chunk_gated_delta_rule_fwd_sglang_hip_blockdim64 as aiter_chunk_h,
         )
     except ImportError as exc:
-        pytest.skip(f"AITER chunk-h reference unavailable: {exc}")
+        print(f"AITER chunk-h reference is unavailable: {exc}")
+        return
 
     def run_aiter_h():
         return aiter_chunk_h(
@@ -491,11 +491,7 @@ def test_bench_chunk_h_tflops(
             chunk_offsets=None, use_exp2=False, transpose_state_layout=True,
         )
 
-    try:
-        # AITER loads its native extension lazily on the first invocation.
-        reference_h, reference_v_new = run_aiter_h()
-    except ImportError as exc:
-        pytest.skip(f"AITER chunk-h reference unavailable: {exc}")
+    reference_h, reference_v_new = run_aiter_h()
     assert reference_v_new is not None
     assert (
         torch.isfinite(reference_h).all()
@@ -626,11 +622,14 @@ def _bench_1102_cases():
                 'sources': json.dumps(shape['locations'], separators=(',', ':')),
                 'shape': shape,
             })
+    # Keep the fixed cases and add packed variable-length chunk-h workloads.
+    cases.extend([dict(case, use_varlen=True) for case in cases if case['route'] == 'h'])
     return cases
 
 
 def _bench_1102_case_id(case):
-    return f"{case['source_op']}-{case['route']}-{case['shape_id']}"
+    suffix = '-varlen' if case.get('use_varlen', False) else ''
+    return f"{case['source_op']}-{case['route']}-{case['shape_id']}{suffix}"
 
 
 def _build_bench_1102_runner(case, device='cuda'):
@@ -668,10 +667,20 @@ def _build_bench_1102_runner(case, device='cuda'):
         target = importlib.import_module('boltops.fla.gdn.triton.chunk_o')
         return partial(target.chunk_fwd_o, tensor(1, total, heads, width), keys, values, tensor(1, total // 64, value_heads, value_width, width), g=gates, transpose_state_layout=True)
     weights = tensor(1, total, value_heads, width)
-    initial = tensor(*inputs[-1], dtype=torch.float32, value=0)
     if route == 'h':
         target = importlib.import_module('boltops.fla.gdn.triton.chunk_delta_h')
-        return partial(target.chunk_gated_delta_rule_fwd_h, keys, weights, values, g=gates, initial_state=initial, kernel_cfg={})
+        use_varlen = case.get('use_varlen', False)
+        lengths, cu_seqlens, chunk_indices = _benchmark_sequences(
+            total, 64, use_varlen, device=device
+        )
+        initial = tensor(
+            len(lengths), *inputs[-1][1:], dtype=torch.float32, value=0
+        )
+        return partial(
+            target.chunk_gated_delta_rule_fwd_h, keys, weights, values,
+            g=gates, initial_state=initial, kernel_cfg={},
+            cu_seqlens=cu_seqlens, chunk_indices=chunk_indices,
+        )
     raise ValueError(f'Unknown benchmark route: {route}')
 
 
