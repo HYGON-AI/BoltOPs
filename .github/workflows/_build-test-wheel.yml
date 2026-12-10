@@ -72,8 +72,7 @@ jobs:
           ref: ${{ inputs.source_sha }}
           fetch-depth: 0
           persist-credentials: false
-      - &merge-pr-base
-        name: Merge PR base
+      - name: Merge PR base
         if: ${{ inputs.base_sha != '' }}
         env:
           BASE_SHA: ${{ inputs.base_sha }}
@@ -174,7 +173,16 @@ jobs:
           ref: ${{ inputs.source_sha }}
           fetch-depth: 0
           persist-credentials: false
-      - *merge-pr-base
+      - name: Merge PR base
+        if: ${{ inputs.base_sha != '' }}
+        env:
+          BASE_SHA: ${{ inputs.base_sha }}
+        run: |
+          set -euo pipefail
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          merge_date=$(git show -s --format=%cI HEAD)
+          GIT_AUTHOR_DATE="$merge_date" GIT_COMMITTER_DATE="$merge_date" \
+            git -c user.name='BoltOPs CI' -c user.email='ci@localhost' merge --no-edit "$BASE_SHA"
       - name: Download built wheel
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
@@ -254,7 +262,16 @@ jobs:
           ref: ${{ inputs.source_sha }}
           fetch-depth: 0
           persist-credentials: false
-      - *merge-pr-base
+      - name: Merge PR base
+        if: ${{ inputs.base_sha != '' }}
+        env:
+          BASE_SHA: ${{ inputs.base_sha }}
+        run: |
+          set -euo pipefail
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          merge_date=$(git show -s --format=%cI HEAD)
+          GIT_AUTHOR_DATE="$merge_date" GIT_COMMITTER_DATE="$merge_date" \
+            git -c user.name='BoltOPs CI' -c user.email='ci@localhost' merge --no-edit "$BASE_SHA"
       - name: Download tested wheel
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
