@@ -263,10 +263,11 @@ optest --display                                            # HTML report from l
   GitHub CI runs default correctness tests via pytest against the installed
   wheel, then runs performance with optest (`--test_mode per`) after correctness
   passes. Reports are converted via `scripts/ci/optest_to_junit.py`. Default
-  coverage excludes slow grids. External fork PRs need a collaborator with
-  Triage or higher permissions to approve each new commit SHA using the
-  `ready hcu` label. See [CI details](docs/ci/README.md) for the current workflow
-  and approval rules; GitLab jobs follow their target branch configuration.
+  coverage excludes slow grids. Every PR needs a collaborator with Triage or
+  higher permissions to approve the current head by adding the `ready-hcu`
+  label. Remove and reapply the label after reviewing a new head. See
+  [CI details](docs/ci/README.md) for the workflow and approval rules. GitLab jobs
+  follow their target branch configuration.
   To add a performance test, write a normal `@pytest.mark.bench` test
   under `test/` -- no perf-specific code, no registration: the perf
   entry (`scripts/run_operator_benchmarks.py`) discovers it
