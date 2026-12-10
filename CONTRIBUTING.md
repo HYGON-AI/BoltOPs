@@ -181,8 +181,8 @@ PR 中建议使用如下表格，时延统一为毫秒：
 - 当前 GitHub CI 先构建 wheel，在仓库目录外安装并通过 pytest 运行默认正确性
   用例（`-m "not slow"`，bench 默认跳过）；正确性通过后，再使用 optest `per`
   运行性能测试。因此，正确性 CI 使用 pytest 是既有流程的一部分。
-- 外部 fork PR 使用内部 HCU Runner 前，需由具有仓库 Triage 或更高权限的
-  协作者审查后添加 `ready hcu` 标签；批准绑定当次完整 commit SHA。之后每次
+- PR 使用内部 HCU Runner 前，需由具有仓库 Triage 或更高权限的
+  协作者审查后添加 `ready-hcu` 标签，批准绑定当次完整 commit SHA。之后每次
   推送（包括 rebase / Update branch）都需重新审查并重新添加标签。未获批准
   导致的阻塞或未运行，应与测试失败区分。具体流程见 [CI 说明](docs/ci/README.md)。
 - GitLab 和 GitHub 的任务配置可能不同，以目标分支实际工作流为准。CI 通过不能

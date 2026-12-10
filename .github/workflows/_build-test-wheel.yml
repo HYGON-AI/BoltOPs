@@ -27,6 +27,12 @@ on:
         description: Run performance after correctness tests pass
         type: boolean
         default: true
+      source_sha:
+        description: Approved PR head SHA, or empty to use the caller's commit
+        type: string
+      base_sha:
+        description: PR base SHA to merge into the approved head before testing
+        type: string
 
 permissions:
   contents: read
@@ -63,8 +69,20 @@ jobs:
       - name: Checkout source
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          ref: ${{ inputs.source_sha }}
           fetch-depth: 0
           persist-credentials: false
+      - &merge-pr-base
+        name: Merge PR base
+        if: ${{ inputs.base_sha != '' }}
+        env:
+          BASE_SHA: ${{ inputs.base_sha }}
+        run: |
+          set -euo pipefail
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          merge_date=$(git show -s --format=%cI HEAD)
+          GIT_AUTHOR_DATE="$merge_date" GIT_COMMITTER_DATE="$merge_date" \
+            git -c user.name='BoltOPs CI' -c user.email='ci@localhost' merge --no-edit "$BASE_SHA"
       - name: Build wheel without Torch
         run: |
           : "${PYPI_URL:?Set the PYPI_URL repository variable}"
@@ -153,8 +171,10 @@ jobs:
       - name: Checkout source
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          ref: ${{ inputs.source_sha }}
           fetch-depth: 0
           persist-credentials: false
+      - *merge-pr-base
       - name: Download built wheel
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
@@ -231,8 +251,10 @@ jobs:
       - name: Checkout source
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          ref: ${{ inputs.source_sha }}
           fetch-depth: 0
           persist-credentials: false
+      - *merge-pr-base
       - name: Download tested wheel
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:

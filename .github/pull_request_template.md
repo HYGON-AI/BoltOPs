@@ -50,5 +50,5 @@
 - [ ] 提交范围集中，未包含临时日志、构建产物或无关文件。
 
 <!-- 当前 GitHub CI：wheel 安装后的 pytest 正确性 → optest per 性能。
-外部 fork PR 需有权限的协作者审查并添加 ready hcu；每个新 commit SHA 需重新批准。
+每个 PR 都需有权限的协作者审查并添加 ready-hcu；推送新提交后需移除旧标签并重新添加。
 详细流程见 docs/ci/README.md。CI 默认结果不代表已覆盖全部 slow 网格或目标架构。 -->
