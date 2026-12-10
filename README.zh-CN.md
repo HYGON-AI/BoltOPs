@@ -260,9 +260,9 @@ optest --display                                            # 用最新结果生
   （`.optest-results.json` + 各 kernel 的 CSV），日志在 `/op_test_log/boltops/`。
   当前 GitHub CI 在安装后的 wheel 环境通过 pytest 执行默认正确性用例，
   通过后再运行 optest 性能入口（`--test_mode per`），报告转换工具为
-  `scripts/ci/optest_to_junit.py`。默认覆盖不含 slow 网格。外部 fork PR
-  需由具有仓库 Triage 或更高权限的协作者添加 `ready hcu` 标签批准，
-  每次提交新 SHA 后需重新批准。工作流与批准规则见 [CI 说明](docs/ci/README.md)；
+  `scripts/ci/optest_to_junit.py`。默认覆盖不含 slow 网格。每个 PR 都需由
+  具有仓库 Triage 或更高权限的协作者审查并添加 `ready-hcu`。推送新提交后，
+  需移除旧标签并重新添加。工作流与批准规则见 [CI 说明](docs/ci/README.md)；
   GitLab 以目标分支实际配置为准。
   新增性能测例：在 `test/` 下正常写 `@pytest.mark.bench` 单测即可
   （不需要任何 perf 专属代码、不需要注册——perf 入口

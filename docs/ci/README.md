@@ -47,11 +47,13 @@
 
 `ci.yml` 为 DTK26.04 和 DTK26.10 各构建一个纯 Python wheel。构建环境不安装 Torch，wheel 版本包含 DTK、构建时间和 Git 提交标识。
 
-外部 fork PR 首次运行前，由具有 BoltOPs 仓库 Triage 或更高权限的协作者审查提交并在 PR 页面添加 `ready hcu` 标签（首次使用时在仓库 Labels 中创建）。批准只对应打标签时的完整 commit SHA；后续每次推送（包括 Update branch、rebase、强推）都需要审查新 SHA 并重新打标签。新 SHA 没有批准记录时阻止内部任务，并在 synchronize 事件中自动移除旧标签。重跑同一 SHA 可复用批准，但移除标签即撤销；重新添加标签产生新的批准记录。同仓库 PR 自动运行。
+`release/0.1.0` 的同仓 PR 和 fork PR 都通过 `pull_request_target` 接收标签事件。具有 Triage 或更高权限的协作者审查提交后，在 PR 页面添加 `ready-hcu`。首次使用时可将仓库现有的 `ready hcu` 标签重命名为 `ready-hcu`。批准绑定打标签时的完整 head SHA，构建和测试将该提交与当时的 base SHA 合并后执行。
+
+推送新提交、移除 `ready-hcu` 或关闭 PR 时，GitHub 会尝试取消该 PR 的在途运行。推送后如果旧标签仍在，需审查新提交、移除旧标签，再重新添加。完整重跑工作流时会重新检查 PR 是否开放、head SHA 是否一致及标签是否仍在。GitHub 可能为其它标签或取消事件记录跳过的运行。仓库适用的 GitHub Actions 事件策略须允许 `pull_request_target`。
 
 PR 的正确性和性能测试运行 DTK26.04 / Python3.10 / Torch2.11.0 与 DTK26.10 / Python3.12 / Torch2.13.0 两组，每组安装对应的 Torch 并使用对应 DTK 的 wheel。正确性通过后执行性能测试。release/0.1.0 push 构建两个 wheel，并重新运行两组正确性和性能测试；每组构建、正确性及性能测试全部成功后，由对应的 `publish-2604` 或 `publish-2610` 发布。一组失败或取消不影响另一组发布。`ci-result` 汇总构建和已启用的测试结果。
 
-在 Actions 的 **Run workflow** 中可选构建用的 DTK 和 Python，默认是 DTK 26.10 和 Python 3.12。填写完整 commit SHA 可指定源码提交，留空则使用所选分支或 tag 的提交。手动运行构建的 wheel 可在本次运行的 **Artifacts** 中下载。
+在 Actions 的 **Run workflow** 中，可对所选分支或 tag 的提交手动运行两组构建和测试。构建的 wheel 可在本次运行的 **Artifacts** 中下载。
 
 升级版本时，检查对应的 DTK/Python 容器及 HCU Torch/Triton/TileLang 包是否可用。不同 DTK 若需要不同版本，应拆开配置，不能只为减少重复而强行共用。发布任务的 Python3.12 容器只用于上传 wheel，不决定 wheel 的目标 Python 版本。
 

@@ -4,7 +4,7 @@
 
 ## 1. 先理解整体流程
 
-PR 到 release/0.1.0 时，`build2604` 和 `build2610` 各自在 `hygon-build` 构建一个 wheel。DTK26.04 / Python3.10 / Torch2.11.0 与 DTK26.10 / Python3.12 / Torch2.13.0 两组在 `hygon-bw1100-4card` 运行正确性测试，通过后在 `hygon-bw1100-1card` 下载对应 wheel 并运行性能测试。`ci-result` 在 `hygon-cpu` 汇总两个 DTK 的构建和已启用的测试结果。
+目标为 release/0.1.0 的 PR 获得 `ready-hcu` 标签后，两组构建各自在 `hygon-build` 构建一个 wheel。DTK26.04 / Python3.10 / Torch2.11.0 与 DTK26.10 / Python3.12 / Torch2.13.0 两组在 `hygon-bw1100-4card` 运行正确性测试，通过后在 `hygon-bw1100-1card` 下载对应 wheel 并运行性能测试。`ci-result` 在 `ubuntu-latest` 汇总两个 DTK 的构建和已启用的测试结果。
 
 push 到 release/0.1.0 时按 DTK 各构建一个 wheel，并重新执行两组正确性和性能测试。每组 DTK 的构建、正确性及性能测试全部成功后，由对应的 `publish-2604` 或 `publish-2610` 在 `hygon-build` 发布；一组失败或取消只阻止该组发布，不影响另一组。手动运行按输入构建一组 wheel，并上传到本次 Actions 运行的附件。
 
@@ -63,7 +63,7 @@ AICC、Torch、Triton、TileLang、NumPy 和其他测试依赖在各测试容器
 
 各版本组合的构建、正确性测试和性能测试可独立调度。性能任务各用一张 HCU，按单卡 runner 池的容量并行运行。同一节点上的任务仍可能共享 CPU、内存和 I/O。工作流仍会取消同一 PR 的旧运行。
 
-同仓库 PR 自动运行。外部 fork PR 需要具有 BoltOPs 仓库 Triage 或更高权限的协作者添加 `ready hcu` 标签，批准记录同时绑定 PR、完整 head SHA 和本次标签事件。后续每次推送新提交都需要重新审查并打标签；仅保留旧标签不能放行新 SHA。未批准的 synchronize 运行会阻止内部任务并自动移除旧标签。同一 SHA 的重跑可复用批准，移除标签则撤销。审批只在 GitHub 托管 runner 上使用自动 GITHUB_TOKEN 的 issues/statuses 写权限，构建和测试 job 不获得这些写权限。release/0.1.0 push 触发发布任务。
+同仓库 PR 和 fork PR 均由具有 Triage 或更高权限的协作者审查后添加 `ready-hcu` 标签，触发 `pull_request_target` 中的 HCU 作业。推送更新后，协作者需移除旧标签，再为审查后的新提交添加标签。GitHub 托管 runner 先复核 PR 的 head SHA 和标签，再由内部 runner 构建和测试。发布仍由 release/0.1.0 push 触发。详见 [CI 说明](README.md)。
 
 ## 4. 把文件提交到 GitHub、试跑
 
@@ -82,7 +82,7 @@ git commit -m 'ci: add GitHub Actions build test and nightly workflows'
 git push -u fork ci/github-actions-migration
 ```
 
-创建 PR 到 release/0.1.0，检查两组构建、正确性和性能作业，以及 ci-result 和已有 Quality Gate。下载 artifact 核对 wheel、JUnit 与性能报告。两组测试均需在 BW1100 上实际验证。
+创建 PR 到 release/0.1.0，审查并添加 `ready-hcu`，检查两组构建、正确性和性能作业，以及 ci-result 和已有 Quality Gate。下载 artifact 核对 wheel、JUnit 与性能报告。两组测试均需在 BW1100 上实际验证。
 
 由于需要真实内网 runner、编译器和 GPU，本地只能验证 YAML/Actions 表达式、Bash 语法、矩阵、设备选择分支和脚本迁移逻辑；未实际运行 GPU 构建、测试或上传。
 
@@ -93,7 +93,7 @@ PR 验证通过后，安排同一次切换窗口：
 1. 停止接受 GitLab 独立 main 更新，选定 GitHub 为唯一主入口。
 2. 维护者停用 GitLab 的发布与 mirror:github（或停用整个 GitLab CI），并等待/取消仍在运行的发布任务。不要同时让两边对同一提交发布。
 3. 合入 GitHub 的迁移 PR；release/0.1.0 push 重新构建并执行正确性、性能测试，每组 DTK 全部通过后独立发布。
-4. 确认发布成功。将 BoltOPs CI 的 ci-result 设为必需检查，保留已有 Checks / All required checks。必须先实际运行一次，让 GitHub 能识别检查名称。
+4. 确认发布成功。保留分支规则中的 Checks / All required checks，在 Actions 的 BoltOPs CI 运行中检查 ci-result 汇总。
 5. 后续开发走 GitHub PR，GitLab 如需保留副本，应另行设计反向镜像，不能继续两边独立合入。
 
 迁移代码不会自动停用 GitLab 项目设置。现有 .gitlab-ci.yml 仅将 wheel 编译命令替换为统一脚本，原镜像脚本不变。
