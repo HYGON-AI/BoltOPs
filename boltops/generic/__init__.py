@@ -38,7 +38,7 @@ def hc_combine_norm(
     hc_count: int,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Fused HyperConnection gated-residual combine + grouped Gemma RMSNorm."""
-    from boltops.generic.triton.hc_combine_norm import hc_combine_norm as impl
+    from boltops.generic.triton.hc_combine import hc_combine_norm as impl
 
     return impl(
         residual, block_output, injection_logits, norm_weight, eps, hc_count
@@ -60,7 +60,7 @@ def hc_combine_and_mix(
     out_new_injection: torch.Tensor | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor | None]:
     """Fused HyperConnection gated-residual ``combine_and_mix``."""
-    from boltops.generic.triton.hc_combine_mix import hc_combine_and_mix as impl
+    from boltops.generic.triton.hc_combine import hc_combine_and_mix as impl
 
     return impl(
         block_output,
@@ -90,7 +90,7 @@ def hc_mix(
     out_new_injection: torch.Tensor | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor | None]:
     """Fused HyperConnection gated-residual ``mix``."""
-    from boltops.generic.triton.hc_combine_mix import hc_mix as impl
+    from boltops.generic.triton.hc_combine import hc_mix as impl
 
     return impl(
         hidden_states,
