@@ -1440,7 +1440,7 @@ def test_gfx946_gluon_wasp_route_guards(feature, monkeypatch):
         q=q, k=torch.empty(2, 16, 8, 128, dtype=cache_dtype),
         v=torch.empty(2, 16, 8, 128, dtype=cache_dtype), out=torch.empty_like(q),
         cu_seqlens_q=torch.arange(3, dtype=torch.int32),
-        max_seqlen_q=2 if feature == 'prefill' else 1,
+        max_seqlen_q=2 if feature == 'prefill' else 1, max_seqlen_k=16,
         seqused_k=torch.full((2,), 16, dtype=torch.int32), softmax_scale=128**-.5,
         window_size=(8, -1) if feature == 'window' else (-1, -1),
         block_table=torch.arange(2, dtype=torch.int32)[:, None],
@@ -1452,6 +1452,38 @@ def test_gfx946_gluon_wasp_route_guards(feature, monkeypatch):
     assert len(calls) == (1 if feature == 'plain' else 0)
 
 
+@pytest.mark.parametrize('table_shape,max_seqlen_k,expected', [
+    ((2, 1), 16, True),    # one page covers a 16-token sequence
+    ((2, 7), 100, True),   # exactly cdiv(100, 16) pages
+    ((2, 6), 100, False),  # one page short of the longest sequence
+    ((2, 0), 100, False),  # empty row
+    ((1, 7), 100, False),  # one row short of the sequence count
+    ((14,), 100, False),   # not a 2-D page table
+])
+def test_gfx946_gluon_decode_rejects_page_table_too_narrow(
+        table_shape, max_seqlen_k, expected, monkeypatch):
+    """The producer walks the page table per token, so its width must cover the
+    longest sequence; otherwise the page loads run off the end of the row."""
+    backend = importlib.import_module('boltops.fa.unified_attention.triton.unified_attention')
+    monkeypatch.setattr(backend, '_gluon_wasp_device_supported', lambda device: True)
+    wasp = importlib.import_module('boltops.fa.unified_attention.triton.unified_attention_wasp_gluon')
+    calls = []
+    monkeypatch.setattr(wasp, 'launch_unified_attention_decode_gluon', lambda *args: calls.append(args))
+    q = torch.empty(2, 32, 128, dtype=torch.bfloat16)
+    cache = torch.empty(64, 16, 8, 128, dtype=torch.float8_e4m3fn)
+    routed = backend._try_unified_attention_decode_wasp_gluon(
+        q=q, k=cache, v=cache, out=torch.empty_like(q),
+        cu_seqlens_q=torch.arange(3, dtype=torch.int32), max_seqlen_q=1,
+        max_seqlen_k=max_seqlen_k, seqused_k=torch.tensor([100, 16], dtype=torch.int32),
+        block_table=torch.zeros(table_shape, dtype=torch.int32),
+        softmax_scale=128**-.5, window_size=(-1, -1), softcap=0.0,
+        k_descale=torch.ones(1), v_descale=torch.ones(1),
+        alibi_slopes=None, output_scale=None, qq_bias=None, sinks=None, mm_prefix_range=None,
+    )
+    assert routed is expected
+    assert len(calls) == (1 if expected else 0)
+
+
 def test_gfx946_gluon_wasp_device_guard_rejects_cpu(monkeypatch):
     backend = importlib.import_module('boltops.fa.unified_attention.triton.unified_attention')
     monkeypatch.setattr(backend, 'get_arch', lambda device: 'gfx946')
@@ -1459,7 +1491,7 @@ def test_gfx946_gluon_wasp_device_guard_rejects_cpu(monkeypatch):
     assert backend._gluon_wasp_device_supported(torch.device('cuda', 0))
 
 
-def test_gfx946_gluon_wasp_measured_launch_options(monkeypatch):
+def test_gfx946_gluon_workgroup_launch_options(monkeypatch):
     backend = importlib.import_module('boltops.fa.unified_attention.triton.unified_attention_wasp_gluon')
     calls = []
 
@@ -1480,9 +1512,9 @@ def test_gfx946_gluon_wasp_measured_launch_options(monkeypatch):
     grid, options = calls.pop()
     assert grid == (2, 8)
     assert options['TILE_SIZE'] == 64
-    assert options['PARTITION_WARPS'] == options['wasp_partition_warps'] == (4, 4)
-    assert options['PARTITION_REGS'] == options['wasp_partition_regs'] == (40, 116)
-    assert options['wasp_wdra'] is True
+    assert options['WARPS'] == options['num_warps'] == 4
+    assert options['wasp_wdra'] is False
+    assert not any('partition' in key for key in options)
 
 
 @pytest.mark.parametrize('feature,expected', [

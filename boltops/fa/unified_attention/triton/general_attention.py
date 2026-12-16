@@ -420,10 +420,14 @@ def kernel_unified_attention(
     # iterate through tiles (now limited to the sliding window range)
     for j in range(loop_lo, loop_hi):
         seq_offset = j * TILE_SIZE + offs_t
-        tile_mask = seq_offset < max_seq_prefix_len
+        tile_mask = (seq_offset < max_seq_prefix_len) & (seq_offset < seq_len)
 
+        # A partial tile can extend beyond the final allocated page-table entry.
+        # Mask this lookup itself, before the separately masked K/V loads.
         physical_block_idx = tl.load(
-            block_tables_ptr + block_table_offset + seq_offset // BLOCK_SIZE
+            block_tables_ptr + block_table_offset + seq_offset // BLOCK_SIZE,
+            mask=tile_mask,
+            other=0,
         ).to(tl.int64)
 
         if USE_TD:

@@ -117,6 +117,11 @@ def launch_chunk_gated_delta_rule_fwd_kernel_h_blockdim64(
         **_get_chunk_delta_h_config(K, V, BT, H, is_varlen=cu_seqlens is not None),
         **(kernel_cfg or {}),
     }
+    if (cu_seqlens is None and N == 1 and H == 8 and Hg == 2
+            and K == V == 128 and BT == 64 and transpose_state_layout and g is not None and gk is None
+            and k.dtype == w.dtype == u.dtype == torch.bfloat16):
+        cfg.update(BK=128, BV=16, num_warps=4, num_stages=2, STATE_UPDATE_VK=True)
+        cfg.update(kernel_cfg or {})
     state_tile = cfg.get("BK", 64)
     if state_tile not in (64, 128) or (state_tile == 128 and K != 128):
         raise ValueError("chunk_h BK must be 64, or 128 when K=128")
@@ -259,25 +264,25 @@ def chunk_gated_delta_rule_fwd_kernel_h_blockdim64(
                 p_h0_1 = tl.make_block_ptr(h0, (V, K), (K, 1), (i_v * BV, 0), (BV, BK), (1, 0))
             else:
                 p_h0_1 = tl.make_block_ptr(h0, (K, V), (V, 1), (0, i_v * BV), (BK, BV), (1, 0))
-            b_h1 += tl.load(p_h0_1, boundary_check=(0, 1)).to(tl.float32)
+            b_h1 += tl.load(p_h0_1, boundary_check=(0, 1), padding_option="zero").to(tl.float32)
             if K > BK:
                 if TRANSPOSE_STATE:
                     p_h0_2 = tl.make_block_ptr(h0, (V, K), (K, 1), (i_v * BV, BK), (BV, BK), (1, 0))
                 else:
                     p_h0_2 = tl.make_block_ptr(h0, (K, V), (V, 1), (BK, i_v * BV), (BK, BV), (1, 0))
-                b_h2 += tl.load(p_h0_2, boundary_check=(0, 1)).to(tl.float32)
+                b_h2 += tl.load(p_h0_2, boundary_check=(0, 1), padding_option="zero").to(tl.float32)
             if K > 2 * BK:
                 if TRANSPOSE_STATE:
                     p_h0_3 = tl.make_block_ptr(h0, (V, K), (K, 1), (i_v * BV, 2 * BK), (BV, BK), (1, 0))
                 else:
                     p_h0_3 = tl.make_block_ptr(h0, (K, V), (V, 1), (2 * BK, i_v * BV), (BK, BV), (1, 0))
-                b_h3 += tl.load(p_h0_3, boundary_check=(0, 1)).to(tl.float32)
+                b_h3 += tl.load(p_h0_3, boundary_check=(0, 1), padding_option="zero").to(tl.float32)
             if K > 3 * BK:
                 if TRANSPOSE_STATE:
                     p_h0_4 = tl.make_block_ptr(h0, (V, K), (K, 1), (i_v * BV, 3 * BK), (BV, BK), (1, 0))
                 else:
                     p_h0_4 = tl.make_block_ptr(h0, (K, V), (V, 1), (3 * BK, i_v * BV), (BK, BV), (1, 0))
-                b_h4 += tl.load(p_h0_4, boundary_check=(0, 1)).to(tl.float32)
+                b_h4 += tl.load(p_h0_4, boundary_check=(0, 1), padding_option="zero").to(tl.float32)
 
     for i_t in range(NT):
         i_t_int64 = i_t.to(tl.int64)
@@ -305,35 +310,37 @@ def chunk_gated_delta_rule_fwd_kernel_h_blockdim64(
                 p_h4 = tl.make_block_ptr(h + i_t_int64 * H * K * V, (K, V), (V, 1), (3 * BK, i_v * BV), (BK, BV), (1, 0))
             tl.store(p_h4, b_h4.to(p_h4.dtype.element_ty), boundary_check=(0, 1))
 
+        # Tail lanes participate in the state-update dot even when their
+        # stores are masked, so every out-of-bounds operand must be zero.
         p_w = tl.make_block_ptr(w, (T, K), (H * K, 1), (i_t * BT, 0), (BT, BK), (1, 0))
-        b_w = tl.load(p_w, boundary_check=(0, 1))
+        b_w = tl.load(p_w, boundary_check=(0, 1), padding_option="zero")
         if TRANSPOSE_STATE:
             b_v = tl.dot(b_w, tl.trans(b_h1).to(b_w.dtype))
         else:
             b_v = tl.dot(b_w, b_h1.to(b_w.dtype))
         if K > BK:
             p_w = tl.make_block_ptr(w, (T, K), (H * K, 1), (i_t * BT, BK), (BT, BK), (1, 0))
-            b_w = tl.load(p_w, boundary_check=(0, 1))
+            b_w = tl.load(p_w, boundary_check=(0, 1), padding_option="zero")
             if TRANSPOSE_STATE:
                 b_v += tl.dot(b_w, tl.trans(b_h2).to(b_w.dtype))
             else:
                 b_v += tl.dot(b_w, b_h2.to(b_w.dtype))
         if K > 2 * BK:
             p_w = tl.make_block_ptr(w, (T, K), (H * K, 1), (i_t * BT, 2 * BK), (BT, BK), (1, 0))
-            b_w = tl.load(p_w, boundary_check=(0, 1))
+            b_w = tl.load(p_w, boundary_check=(0, 1), padding_option="zero")
             if TRANSPOSE_STATE:
                 b_v += tl.dot(b_w, tl.trans(b_h3).to(b_w.dtype))
             else:
                 b_v += tl.dot(b_w, b_h3.to(b_w.dtype))
         if K > 3 * BK:
             p_w = tl.make_block_ptr(w, (T, K), (H * K, 1), (i_t * BT, 3 * BK), (BT, BK), (1, 0))
-            b_w = tl.load(p_w, boundary_check=(0, 1))
+            b_w = tl.load(p_w, boundary_check=(0, 1), padding_option="zero")
             if TRANSPOSE_STATE:
                 b_v += tl.dot(b_w, tl.trans(b_h4).to(b_w.dtype))
             else:
                 b_v += tl.dot(b_w, b_h4.to(b_w.dtype))
         p_v = tl.make_block_ptr(v, (T, V), (H * V, 1), (i_t * BT, i_v * BV), (BT, BV), (1, 0))
-        b_v = tl.load(p_v, boundary_check=(0, 1)) - b_v
+        b_v = tl.load(p_v, boundary_check=(0, 1), padding_option="zero") - b_v
 
         if SAVE_NEW_VALUE:
             p_v = tl.make_block_ptr(v_new, (T, V), (H * V, 1), (i_t * BT, i_v * BV), (BT, BV), (1, 0))
@@ -344,7 +351,7 @@ def chunk_gated_delta_rule_fwd_kernel_h_blockdim64(
             m_t = (i_t * BT + tl.arange(0, BT)) < T
             b_g_last = tl.load(g + (bos * H + last_idx * H + i_h).to(tl.int64)).to(tl.float32)
             p_g = tl.make_block_ptr(g + (bos * H + i_h).to(tl.int64), (T,), (H,), (i_t * BT,), (BT,), (0,))
-            b_g = tl.load(p_g, boundary_check=(0,)).to(tl.float32)
+            b_g = tl.load(p_g, boundary_check=(0,), padding_option="zero").to(tl.float32)
             if USE_EXP2:
                 b_v = b_v * tl.where(m_t, safe_exp2(b_g_last - b_g), 0)[:, None]
                 b_g_last = exp2(b_g_last)
@@ -415,7 +422,7 @@ def chunk_gated_delta_rule_fwd_kernel_h_blockdim64(
         b_v = b_v.to(k.dtype.element_ty)
 
         p_k = tl.make_block_ptr(k, (K, T), (1, Hg * K), (0, i_t * BT), (BK, BT), (0, 1))
-        b_k = tl.load(p_k, boundary_check=(0, 1))
+        b_k = tl.load(p_k, boundary_check=(0, 1), padding_option="zero")
         if TRANSPOSE_STATE:
             if STATE_UPDATE_VK:
                 b_h1 += tl.dot(tl.trans(b_v), tl.trans(b_k))
@@ -425,7 +432,7 @@ def chunk_gated_delta_rule_fwd_kernel_h_blockdim64(
             b_h1 += tl.dot(b_k, b_v)
         if K > BK:
             p_k = tl.make_block_ptr(k, (K, T), (1, Hg * K), (BK, i_t * BT), (BK, BT), (0, 1))
-            b_k = tl.load(p_k, boundary_check=(0, 1))
+            b_k = tl.load(p_k, boundary_check=(0, 1), padding_option="zero")
             if TRANSPOSE_STATE:
                 if STATE_UPDATE_VK:
                     b_h2 += tl.dot(tl.trans(b_v), tl.trans(b_k))
@@ -435,7 +442,7 @@ def chunk_gated_delta_rule_fwd_kernel_h_blockdim64(
                 b_h2 += tl.dot(b_k, b_v)
         if K > 2 * BK:
             p_k = tl.make_block_ptr(k, (K, T), (1, Hg * K), (2 * BK, i_t * BT), (BK, BT), (0, 1))
-            b_k = tl.load(p_k, boundary_check=(0, 1))
+            b_k = tl.load(p_k, boundary_check=(0, 1), padding_option="zero")
             if TRANSPOSE_STATE:
                 if STATE_UPDATE_VK:
                     b_h3 += tl.dot(tl.trans(b_v), tl.trans(b_k))
@@ -445,7 +452,7 @@ def chunk_gated_delta_rule_fwd_kernel_h_blockdim64(
                 b_h3 += tl.dot(b_k, b_v)
         if K > 3 * BK:
             p_k = tl.make_block_ptr(k, (K, T), (1, Hg * K), (3 * BK, i_t * BT), (BK, BT), (0, 1))
-            b_k = tl.load(p_k, boundary_check=(0, 1))
+            b_k = tl.load(p_k, boundary_check=(0, 1), padding_option="zero")
             if TRANSPOSE_STATE:
                 if STATE_UPDATE_VK:
                     b_h4 += tl.dot(tl.trans(b_v), tl.trans(b_k))

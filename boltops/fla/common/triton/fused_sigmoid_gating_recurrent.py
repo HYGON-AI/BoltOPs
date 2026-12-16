@@ -431,7 +431,7 @@ def fused_sigmoid_gating_delta_rule_update_kernel(
 
         # Apply L2 normalization if enabled
         if USE_QK_L2NORM_IN_KERNEL:
-            b_k = b_k / (tl.sqrt(tl.sum(b_k * b_k) + 1e-6))
+            b_k = b_k / tl.sqrt(tl.sum(b_k * b_k) + 1e-6)
 
         # Apply gating to hidden state: h *= exp(g)
         if IS_KDA:
@@ -454,7 +454,7 @@ def fused_sigmoid_gating_delta_rule_update_kernel(
         # Load q late to shorten q live range and lower peak register pressure.
         b_q = tl.load(p_q, mask=mask_k, other=0).to(tl.float32)
         if USE_QK_L2NORM_IN_KERNEL:
-            b_q = b_q / (tl.sqrt(tl.sum(b_q * b_q) + 1e-6))
+            b_q = b_q / tl.sqrt(tl.sum(b_q * b_q) + 1e-6)
         b_q = b_q * scale
 
         # Compute output: o = sum(h * q, dim=0)
@@ -497,15 +497,6 @@ def fused_sigmoid_gating_delta_rule_update_kernel(
                     + o_k[:, None]
                 )
                 tl.store(p_h0, b_h.to(p_h0.dtype.element_ty), mask=mask_h)
-
-
-@triton.jit
-def _bf16_rz(x):
-    # f32 -> bf16 with round-toward-zero.  On gfx936 (no v_cvt_bf16_f32)
-    # RNE costs ~3 VOPs per element (bfe/add3/carry) while RZ is a single
-    # v_lshrrev; the extra <=1 ulp error is far below the verify tolerance.
-    return (x.to(tl.uint32, bitcast=True) >> 16).to(tl.uint16).to(
-        tl.bfloat16, bitcast=True)
 
 
 @triton.jit
@@ -591,7 +582,6 @@ def fused_sigmoid_gating_delta_rule_update_dot_kernel(
         p_dt_bias = dt_bias + i_hv
 
     dtype: tl.constexpr = q.dtype.element_ty
-    BF16_RZ_CVT: tl.constexpr = dtype == tl.bfloat16
     o_v0 = i_v * BV + tl.arange(0, BV // 2)
     o_v1 = i_v * BV + BV // 2 + tl.arange(0, BV // 2)
     mask_v0 = o_v0 < V
@@ -665,13 +655,14 @@ def fused_sigmoid_gating_delta_rule_update_dot_kernel(
         b_beta = 1.0 / (1.0 + tl.exp(-tl.load(p_b).to(tl.float32)))
 
         if USE_QK_L2NORM_IN_KERNEL:
-            b_k = b_k / tl.sqrt(tl.sum(b_k * b_k) + 1e-6)
-            b_q = b_q / tl.sqrt(tl.sum(b_q * b_q) + 1e-6)
+            b_k = b_k * tl.rsqrt(tl.sum(b_k * b_k) + 1e-6)
+            b_q = b_q * tl.rsqrt(tl.sum(b_q * b_q) + 1e-6)
         # One [16, K] tile carries both vectors (row 0 = k, row 1 = q) so a
         # single dot yields both K-reductions; rows >= 2 are exact zeros.
         kq2p = tl.where(row0, b_k[None, :],
                         tl.where(row1, b_q[None, :], 0.0))
-        kq2p = _bf16_rz(kq2p) if BF16_RZ_CVT else kq2p.to(dtype)
+        # Round to nearest: truncation biases both reductions at every step.
+        kq2p = kq2p.to(dtype)
 
         # KDA gates the state before the delta reduction; GDN applies its
         # scalar decay after (it commutes out of the dot products below).
@@ -682,8 +673,8 @@ def fused_sigmoid_gating_delta_rule_update_dot_kernel(
         else:
             D = tl.exp(b_g)
 
-        h_b0 = _bf16_rz(b_h0) if BF16_RZ_CVT else b_h0.to(dtype)
-        h_b1 = _bf16_rz(b_h1) if BF16_RZ_CVT else b_h1.to(dtype)
+        h_b0 = b_h0.to(dtype)
+        h_b1 = b_h1.to(dtype)
         c_kq0 = tl.dot(h_b0, tl.trans(kq2p), out_dtype=tl.float32)
         c_kq1 = tl.dot(h_b1, tl.trans(kq2p), out_dtype=tl.float32)
         r0 = tl.sum(tl.where(col0, c_kq0, 0.0), axis=1)

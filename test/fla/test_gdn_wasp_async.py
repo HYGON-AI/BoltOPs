@@ -1,6 +1,3 @@
-import functools
-import re
-
 import importlib
 import json
 from functools import partial
@@ -9,8 +6,6 @@ import pytest
 import torch
 import triton
 from triton.backends.compiler import GPUTarget
-from triton.experimental import gluon
-from triton.experimental.gluon import language as gl
 from triton.experimental.gluon._runtime import GluonASTSource
 
 from boltops.fla.gdn.triton.chunk_wasp_async import (
@@ -21,13 +16,14 @@ from boltops.utility import arch_info
 from ._gdn_reference import naive_chunk_h
 
 
-def _wasp_compile_source(block_v, weighted_k_major):
+def _wasp_compile_source(block_v, weighted_k_major, full_chunks=False, use_mls=False):
     constants = dict(H=32, HG=16, BV=block_v, USE_INITIAL=True, STATE_ROWS=1,
                      HAS_INDICES=False, IS_VARLEN=False, SAVE_VALUE=True,
                      SAVE_FINAL=True, USE_EXP2=False, indices=None,
                      cu_seqlens=None, chunk_offsets=None, STATE_VK=True, SMALL=False,
                      PREDICTION_KWIDTH=4, WEIGHTED_K_MAJOR=weighted_k_major,
-                     PARTITION_REGS=(48, 128) if block_v == 32 else (64, 160))
+                     PARTITION_REGS=(48, 128) if block_v == 32 else (64, 192),
+                     FULL_CHUNKS=full_chunks, USE_MLS=use_mls)
     pointers = dict(keys='*bf16', weights='*bf16', values='*bf16', gates='*fp32',
                     initial='*fp32', states='*bf16', residuals='*bf16', final='*fp32', T='i32')
     signature = {name: 'constexpr' if name in constants else pointers[name]
@@ -35,9 +31,7 @@ def _wasp_compile_source(block_v, weighted_k_major):
     attributes = {(chunk_wasp_async_kernel.arg_names.index(name),):
                   [('tt.divisibility', 16), ('tt.pointer_range', 32)]
                   for name, kind in pointers.items() if kind.startswith('*')}
-    options = dict(num_warps=4, num_stages=2, use_async_copy=True,
-                   wasp_partition_warps=(4, 4), wasp_wdra=True,
-                   wasp_partition_regs=(48, 128) if block_v == 32 else (64, 160))
+    options = dict(num_warps=4, num_stages=2, use_async_copy=True, wasp_wdra=False)
     source = GluonASTSource(chunk_wasp_async_kernel, signature, constants, attributes)
     return source, options
 
@@ -80,9 +74,9 @@ def test_measured_dispatch_scope(tokens, kv_heads, heads, varlen, expected, monk
     if config is not None:
         small_heads = not varlen and heads == 8 and tokens >= 28672
         assert config['BV'] == (32 if small_heads else 64)
-        assert config['weighted_k_major'] == (not varlen)
+        assert config['weighted_k_major'] is True
         assert config['wasp_partition_regs'] == (
-            (64, 192) if varlen else (48, 128) if small_heads else (64, 160))
+            (64, 192) if varlen else (48, 128) if small_heads else (64, 192))
 
 
 @pytest.mark.parametrize('option,value', [
@@ -148,25 +142,27 @@ def test_public_dispatch_respects_explicit_config(config, eligible, architecture
 
 @pytest.mark.parametrize('block_v', [32, 64])
 @pytest.mark.parametrize('weighted_k_major', [False, True])
-def test_async_wasp_uses_native_matrix_reads(block_v, weighted_k_major):
+@pytest.mark.parametrize('use_mls', [False, True])
+@pytest.mark.parametrize('full_chunks', [False, True])
+def test_workgroup_kernel_uses_test_wait_without_ebarrier(block_v, weighted_k_major, use_mls, full_chunks):
     _require_wasp_device()
-    source, options = _wasp_compile_source(block_v, weighted_k_major)
+    source, options = _wasp_compile_source(block_v, weighted_k_major, full_chunks=full_chunks, use_mls=use_mls)
     compiled = triton.compile(
         source, target=GPUTarget('hip', 'gfx946', 64), options=options)
     assembly = compiled.asm['amdgcn']
-    assert compiled.metadata.wasp_enabled
-    assert compiled.metadata.num_warps == 8
-    assert tuple(compiled.metadata.wasp_partition_regs_requested) == options['wasp_partition_regs']
-    assert compiled.metadata.shared <= 65536
-    assert re.search(r'buffer_load.*lds', assembly)
-    assert 'ds_read_m32x16_b16' in assembly
-    if weighted_k_major:
-        assert 'ds_read_u16' not in assembly
-    assert not re.search(r'\.[sv]gpr_spill_count:\s+[1-9]', assembly)
+    assert not compiled.metadata.wasp_enabled
+    assert compiled.metadata.num_warps == 4
+    assert 's_barrier' in assembly
+    assert 'ebarrier' not in assembly
+    assert assembly.count('s_abarrier_init') == 3
+    assert assembly.count('s_abarrier_inv') == 3
+    assert 's_abarrier_test_wait' in assembly
+    assert 's_abarrier_try_wait' not in assembly
+    assert assembly.index('s_abarrier_init') < assembly.index('s_barrier', assembly.index('s_abarrier_init')) < assembly.index('s_abarrier_seq')
 
 
 @pytest.mark.parametrize('requested', [None, (48, 128), (64, 160)])
-def test_async_wasp_forwards_partition_registers(requested, monkeypatch):
+def test_workgroup_kernel_disables_wasp_register_partitioning(requested, monkeypatch):
     from boltops.fla.gdn.triton import chunk_wasp_async as module
 
     calls = []
@@ -184,7 +180,32 @@ def test_async_wasp_forwards_partition_registers(requested, monkeypatch):
         keys, values, values, g=torch.empty(1, 128, 4), kernel_cfg=config)
     assert len(calls) == 1
     expected = (64, 192) if requested is None else requested
-    assert calls[0]['PARTITION_REGS'] == calls[0]['wasp_partition_regs'] == expected
+    assert calls[0]['PARTITION_REGS'] == expected
+    assert calls[0]['wasp_wdra'] is False
+    assert 'wasp_partition_warps' not in calls[0]
+    assert 'wasp_partition_regs' not in calls[0]
+
+
+@pytest.mark.parametrize('block_v', [32, 64])
+@pytest.mark.parametrize('tokens,use_mls', [(65, True), (128, True), (128, False)])
+def test_workgroup_kernel_selects_mls(block_v, tokens, use_mls, monkeypatch):
+    from boltops.fla.gdn.triton import chunk_wasp_async as module
+
+    calls = []
+
+    class Launch:
+        def __getitem__(self, grid):
+            return lambda *args, **kwargs: calls.append(kwargs)
+
+    monkeypatch.setattr(module, '_supports_async_wasp', lambda options: True)
+    monkeypatch.setattr(module, 'chunk_wasp_async_kernel', Launch())
+    keys = torch.empty(1, tokens, 2, 128, dtype=torch.bfloat16)
+    values = torch.empty(1, tokens, 4, 128, dtype=torch.bfloat16)
+    module.chunk_gated_delta_rule_fwd_h_wasp_async(
+        keys, values, values, g=torch.empty(1, tokens, 4),
+        kernel_cfg=dict(BV=block_v, use_mls=use_mls))
+    assert len(calls) == 1
+    assert calls[0]['USE_MLS'] is (use_mls and tokens % 64 == 0)
 
 
 @pytest.mark.parametrize('block_v,varlen,tail', [
@@ -224,6 +245,32 @@ def test_async_wasp_matches_indexed_recurrence(block_v, varlen, tail, weighted_k
         assert (result_cpu - reference).norm() / reference.norm() < 0.005
 
 
+@pytest.mark.parametrize('use_mls,use_exp2,save_value,save_final', [
+    (False, False, True, True), (True, True, True, True),
+    (True, False, False, True), (False, True, True, False),
+])
+def test_abarrier_phase_wrap_and_optional_outputs(use_mls, use_exp2, save_value, save_final):
+    _require_wasp_device()
+    torch.set_num_threads(2)
+    torch.manual_seed(17)
+    # Reuse each ID for six generations and cross phase rollover repeatedly.
+    tokens = 384
+    keys = (torch.randn(1, tokens, 1, 128) * .05).bfloat16()
+    weights = (torch.randn(1, tokens, 2, 128) * .05).bfloat16()
+    values = torch.randn_like(weights)
+    gates = (-torch.rand(1, tokens // 64, 64, 2) * .04).cumsum(2).reshape(1, tokens, 2)
+    options = dict(use_exp2=use_exp2, save_new_value=save_value, output_final_state=save_final)
+    expected = naive_chunk_h(keys, weights, values, g=gates, **options)
+    actual = chunk_gated_delta_rule_fwd_h_wasp_async(
+        keys.cuda(), weights.cuda(), values.cuda(), g=gates.cuda(),
+        kernel_cfg=dict(BV=64, use_mls=use_mls, weighted_k_major=True), **options)
+    for result, reference in zip(actual, expected):
+        if reference is None:
+            assert result is None
+        else:
+            torch.testing.assert_close(result.cpu().float(), reference.float(), atol=.08, rtol=.08)
+
+
 _BENCH_1102_DTYPES = {'BF16': torch.bfloat16, 'FP16': torch.float16,
                       'FP32': torch.float32, 'FP8E4M3': torch.float8_e4m3fn}
 
@@ -242,7 +289,7 @@ _BENCH_1102_SHAPES = [
 def _bench_1102_cases():
     cases = []
     for shape in _BENCH_1102_SHAPES:
-        routes = ('wasp',)
+        routes = ('wasp', 'wasp_varlen')
         for route in routes:
             cases.append({
                 'shape_id': shape['id'], 'source_op': shape['op'], 'route': route,
@@ -289,12 +336,21 @@ def _build_bench_1102_runner(case, device='cuda'):
     weights = tensor(1, total, value_heads, width)
     initial = tensor(*inputs[-1], dtype=torch.float32, value=0)
     target = importlib.import_module('boltops.fla.gdn.triton.chunk_wasp_async')
+    if route == 'wasp_varlen':
+        # Varlen: 3 sequences summing to total; FULL_CHUNKS is incompatible with varlen.
+        part = total // 3 // 64 * 64
+        lengths = [part, part, total - 2 * part]
+        cu_seqlens = torch.tensor([0, *lengths], dtype=torch.int32).cumsum(0).int().to(device)
+        varlen_initial = tensor(len(lengths), *inputs[-1][1:], dtype=torch.float32, value=0)
+        return partial(target.chunk_gated_delta_rule_fwd_h_wasp_async, keys, weights, values,
+                       g=gates, initial_state=varlen_initial, cu_seqlens=cu_seqlens,
+                       kernel_cfg=dict(BV=64, weighted_k_major=False))
     states = tensor(1, total // 64, value_heads, value_width, width)
     residuals = tensor(1, total, value_heads, value_width)
     final = tensor(*inputs[-1], dtype=torch.float32)
     config = target._fixed_async_tile_config(total, value_heads)
     block_v, regs = config['BV'], config['wasp_partition_regs']
-    return partial(target.chunk_wasp_async_kernel[128 // block_v, value_heads], keys, weights, values, gates, initial, states, residuals, final, None, None, None, total, H=value_heads, HG=heads, BV=block_v, USE_INITIAL=True, STATE_ROWS=1, HAS_INDICES=False, IS_VARLEN=False, SAVE_VALUE=True, SAVE_FINAL=True, USE_EXP2=False, STATE_VK=True, SMALL=False, PREDICTION_KWIDTH=4, WEIGHTED_K_MAJOR=True, PARTITION_REGS=regs, num_warps=4, num_stages=2, use_async_copy=True, wasp_partition_warps=(4, 4), wasp_partition_regs=regs, wasp_wdra=True)
+    return partial(target.chunk_wasp_async_kernel[128 // block_v, value_heads], keys, weights, values, gates, initial, states, residuals, final, None, None, None, total, H=value_heads, HG=heads, BV=block_v, USE_INITIAL=True, STATE_ROWS=1, HAS_INDICES=False, IS_VARLEN=False, SAVE_VALUE=True, SAVE_FINAL=True, USE_EXP2=False, STATE_VK=True, SMALL=False, PREDICTION_KWIDTH=4, WEIGHTED_K_MAJOR=True, PARTITION_REGS=regs, FULL_CHUNKS=total % 64 == 0, USE_MLS=(block_v in (32, 64)), num_warps=4, num_stages=2, use_async_copy=True, wasp_wdra=False)
 
 
 @pytest.mark.bench

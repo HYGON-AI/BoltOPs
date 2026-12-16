@@ -171,13 +171,13 @@ def kernel_unified_attention_2d(
     USE_MM_PREFIX: tl.constexpr,  # bool
     MAX_MM_RANGES: tl.constexpr,  # int
     mm_prefix_range_ptr,  # [num_seqs] - prefix length for each sequence
-    stride_k_cache_0: tl.int64,  # int
-    stride_k_cache_1: tl.int64,  # int
-    stride_k_cache_2: tl.int64,  # int
+    stride_k_cache_0: tl.constexpr,  # fixed page pitch; page indices remain int64
+    stride_k_cache_1: tl.constexpr,  # fixed cache layout
+    stride_k_cache_2: tl.constexpr,  # fixed cache layout
     stride_k_cache_3: tl.constexpr,  # int
-    stride_v_cache_0: tl.int64,  # int
-    stride_v_cache_1: tl.int64,  # int
-    stride_v_cache_2: tl.int64,  # int
+    stride_v_cache_0: tl.constexpr,  # fixed page pitch; page indices remain int64
+    stride_v_cache_1: tl.constexpr,  # fixed cache layout
+    stride_v_cache_2: tl.constexpr,  # fixed cache layout
     stride_v_cache_3: tl.constexpr,  # int
     query_start_len_ptr,  # [num_seqs+1]
     num_seqs: tl.int32,
@@ -344,38 +344,42 @@ def kernel_unified_attention_2d(
     # iterate through tiles (now limited to the sliding window range)
     for j in range(tile_start, tile_end):
         seq_offset = j * TILE_SIZE + offs_t
-        tile_mask = seq_offset < max_seq_prefix_len
+        tile_mask = (seq_offset < max_seq_prefix_len) & (seq_offset < seq_len)
 
+        # A partial tile can extend beyond the final allocated page-table entry.
+        # Mask this lookup itself, before the separately masked K/V loads.
         physical_block_idx = tl.load(
-            block_tables_ptr + block_table_offset + seq_offset // BLOCK_SIZE
+            block_tables_ptr + block_table_offset + seq_offset // BLOCK_SIZE,
+            mask=tile_mask,
+            other=0,
         ).to(tl.int64)
 
         v_offset_1 = (
             physical_block_idx[:, None] * stride_v_cache_0
-            + kv_head_idx * stride_v_cache_2
+            + kv_head_idx.to(tl.int64) * stride_v_cache_2
             + offs_dv1[None, :] * stride_v_cache_3
-            + (seq_offset % BLOCK_SIZE)[:, None] * stride_v_cache_1
+            + (seq_offset % BLOCK_SIZE).to(tl.int64)[:, None] * stride_v_cache_1
         )
 
         k_offset_1 = (
             physical_block_idx[None, :] * stride_k_cache_0
-            + kv_head_idx * stride_k_cache_2
+            + kv_head_idx.to(tl.int64) * stride_k_cache_2
             + offs_d1[:, None] * stride_k_cache_3
-            + (seq_offset % BLOCK_SIZE)[None, :] * stride_k_cache_1
+            + (seq_offset % BLOCK_SIZE).to(tl.int64)[None, :] * stride_k_cache_1
         )
         if HEAD_SIZE_V_PART2 > 0:
             v_offset_2 = (
                 physical_block_idx[:, None] * stride_v_cache_0
-                + kv_head_idx * stride_v_cache_2
+                + kv_head_idx.to(tl.int64) * stride_v_cache_2
                 + offs_dv2[None, :] * stride_v_cache_3
-                + (seq_offset % BLOCK_SIZE)[:, None] * stride_v_cache_1
+                + (seq_offset % BLOCK_SIZE).to(tl.int64)[:, None] * stride_v_cache_1
             )
         if HEAD_SIZE_PART2 > 0:
             k_offset_2 = (
                 physical_block_idx[None, :] * stride_k_cache_0
-                + kv_head_idx * stride_k_cache_2
+                + kv_head_idx.to(tl.int64) * stride_k_cache_2
                 + offs_d2[:, None] * stride_k_cache_3
-                + (seq_offset % BLOCK_SIZE)[None, :] * stride_k_cache_1
+                + (seq_offset % BLOCK_SIZE).to(tl.int64)[None, :] * stride_k_cache_1
             )
 
         # K1 : (HEAD_SIZE_PART, TILE_SIZE)
@@ -612,13 +616,13 @@ def kernel_unified_attention_3d(
     USE_SOFTCAP: tl.constexpr,  # bool
     USE_SINKS: tl.constexpr,  # bool
     SLIDING_WINDOW: tl.constexpr,  # int
-    stride_k_cache_0: tl.int64,  # int
-    stride_k_cache_1: tl.int64,  # int
-    stride_k_cache_2: tl.int64,  # int
+    stride_k_cache_0: tl.constexpr,  # fixed page pitch; page indices remain int64
+    stride_k_cache_1: tl.constexpr,  # fixed cache layout
+    stride_k_cache_2: tl.constexpr,  # fixed cache layout
     stride_k_cache_3: tl.constexpr,  # int
-    stride_v_cache_0: tl.int64,  # int
-    stride_v_cache_1: tl.int64,  # int
-    stride_v_cache_2: tl.int64,  # int
+    stride_v_cache_0: tl.constexpr,  # fixed page pitch; page indices remain int64
+    stride_v_cache_1: tl.constexpr,  # fixed cache layout
+    stride_v_cache_2: tl.constexpr,  # fixed cache layout
     stride_v_cache_3: tl.constexpr,  # int
     query_start_len_ptr,  # [num_seqs+1]
     BLOCK_Q: tl.constexpr,  # int
@@ -789,37 +793,41 @@ def kernel_unified_attention_3d(
         min((segm_idx + 1) * tiles_per_segment, tile_end),
     ):
         seq_offset = j * TILE_SIZE + offs_t
-        tile_mask = seq_offset < max_seq_prefix_len
+        tile_mask = (seq_offset < max_seq_prefix_len) & (seq_offset < seq_len)
 
+        # A partial tile can extend beyond the final allocated page-table entry.
+        # Mask this lookup itself, before the separately masked K/V loads.
         physical_block_idx = tl.load(
-            block_tables_ptr + block_table_offset + seq_offset // BLOCK_SIZE
+            block_tables_ptr + block_table_offset + seq_offset // BLOCK_SIZE,
+            mask=tile_mask,
+            other=0,
         ).to(tl.int64)
 
         v_offset_1 = (
             physical_block_idx[:, None] * stride_v_cache_0
-            + kv_head_idx * stride_v_cache_2
+            + kv_head_idx.to(tl.int64) * stride_v_cache_2
             + offs_d1[None, :] * stride_v_cache_3
-            + (seq_offset % BLOCK_SIZE)[:, None] * stride_v_cache_1
+            + (seq_offset % BLOCK_SIZE).to(tl.int64)[:, None] * stride_v_cache_1
         )
 
         k_offset_1 = (
             physical_block_idx[None, :] * stride_k_cache_0
-            + kv_head_idx * stride_k_cache_2
+            + kv_head_idx.to(tl.int64) * stride_k_cache_2
             + offs_d1[:, None] * stride_k_cache_3
-            + (seq_offset % BLOCK_SIZE)[None, :] * stride_k_cache_1
+            + (seq_offset % BLOCK_SIZE).to(tl.int64)[None, :] * stride_k_cache_1
         )
         if HEAD_SIZE_PART2 > 0:
             v_offset_2 = (
                 physical_block_idx[:, None] * stride_v_cache_0
-                + kv_head_idx * stride_v_cache_2
+                + kv_head_idx.to(tl.int64) * stride_v_cache_2
                 + offs_d2[None, :] * stride_v_cache_3
-                + (seq_offset % BLOCK_SIZE)[:, None] * stride_v_cache_1
+                + (seq_offset % BLOCK_SIZE).to(tl.int64)[:, None] * stride_v_cache_1
             )
             k_offset_2 = (
                 physical_block_idx[None, :] * stride_k_cache_0
-                + kv_head_idx * stride_k_cache_2
+                + kv_head_idx.to(tl.int64) * stride_k_cache_2
                 + offs_d2[:, None] * stride_k_cache_3
-                + (seq_offset % BLOCK_SIZE)[None, :] * stride_k_cache_1
+                + (seq_offset % BLOCK_SIZE).to(tl.int64)[None, :] * stride_k_cache_1
             )
 
         # K1 : (HEAD_SIZE_PART, TILE_SIZE)
@@ -1316,6 +1324,7 @@ def _try_unified_attention_wasp_gluon(
     out,
     cu_seqlens_q,
     max_seqlen_q,
+    max_seqlen_k,
     seqused_k,
     softmax_scale,
     window_size,
@@ -1330,6 +1339,7 @@ def _try_unified_attention_wasp_gluon(
     mm_prefix_range,
 ):
     """Launch the guarded Gluon WASP decode specialization when applicable."""
+    metadata = (cu_seqlens_q, seqused_k, block_table)
     if (
         max_seqlen_q != 1
         or q.ndim != 3
@@ -1354,20 +1364,21 @@ def _try_unified_attention_wasp_gluon(
         or (q.shape[1:], k.shape[1:], v.shape[1:]) != (
             (32, 128), (16, 8, 128), (16, 8, 128)
         )
-        or k.dtype != torch.float8_e4m3fn
-        or v.dtype != torch.float8_e4m3fn
-        or block_table.ndim != 2
-        or block_table.shape[0] != q.shape[0]
-        or block_table.dtype not in (torch.int32, torch.int64)
-        or not block_table.is_contiguous()
-        or softcap != 0
-        or output_scale is not None
-        or alibi_slopes is not None
-        or qq_bias is not None
-        or sinks is not None
-        or mm_prefix_range is not None
-        or window_size[0] >= 0
-        or window_size[1] >= 0
+        or k.shape[2] == 0 or q.shape[1] % k.shape[2] != 0
+        or cu_seqlens_q.ndim != 1 or seqused_k.shape != (q.shape[0],)
+        or q.shape[0] != cu_seqlens_q.numel() - 1
+        # The producer indexes the page table for every token it loads, so a
+        # table narrower than the longest sequence walks off the row (and off
+        # the allocation for the last sequence). Prefill rejects this; decode
+        # must too, otherwise a caller-sized table silently reads out of bounds.
+        or block_table.ndim != 2 or block_table.shape[0] != seqused_k.numel()
+        or block_table.shape[1] < triton.cdiv(max_seqlen_k, 16)
+        or any(t.dtype not in (torch.int32, torch.int64) for t in metadata)
+        or any(not t.is_contiguous() for t in metadata)
+        or softcap != 0 or window_size != (-1, -1)
+        or any(feature is not None for feature in (
+            output_scale, alibi_slopes, qq_bias, sinks, mm_prefix_range
+        ))
     ):
         return False
     if not isinstance(k_descale, torch.Tensor) or not isinstance(v_descale, torch.Tensor):
@@ -1446,6 +1457,7 @@ def _unified_attention_core(
             out=out,
             cu_seqlens_q=cu_seqlens_q,
             max_seqlen_q=max_seqlen_q,
+            max_seqlen_k=max_seqlen_k,
             seqused_k=seqused_k,
             softmax_scale=softmax_scale,
             window_size=window_size,

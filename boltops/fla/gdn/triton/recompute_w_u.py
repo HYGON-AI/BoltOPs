@@ -63,15 +63,23 @@ def recompute_w_u_fwd_gdn_kernel(
         A + (bos * H + i_h) * BT, (T, BT), (H * BT, 1),
         (i_t * BT, 0), (BT, BT), (1, 0),
     )
-    EXACT: tl.constexpr = FULL_CHUNK and K % BK == 0 and V % BV == 0
+    EXACT: tl.constexpr = (
+        FULL_CHUNK and K % BK == 0 and V % BV == 0
+        and A.dtype.element_ty == tl.bfloat16
+        and k.dtype.element_ty == tl.bfloat16 and v.dtype.element_ty == tl.bfloat16
+    )
     if EXACT:
-        b_beta = tl.load(p_beta)
+        b_beta = tl.load(p_beta).to(tl.float32)
         b_Ab = (tl.load(p_A) * b_beta[None, :]).to(tl.bfloat16)
         b_g = tl.exp(tl.load(p_g))
     else:
-        b_beta = tl.load(p_beta, boundary_check=(0,))
-        b_A = tl.load(p_A, boundary_check=(0, 1))
-        b_g = tl.exp(tl.load(p_g, boundary_check=(0,)))
+        b_beta = tl.load(p_beta, boundary_check=(0,), padding_option="zero").to(tl.float32)
+        b_A = tl.load(p_A, boundary_check=(0, 1), padding_option="zero")
+        # A's allocated BT columns include padding beyond this sequence.
+        # Ignore those columns before the dot, even if they contain NaNs.
+        valid_columns = i_t * BT + tl.arange(0, BT) < T
+        b_A = tl.where(valid_columns[None, :], b_A, 0)
+        b_g = tl.exp(tl.load(p_g, boundary_check=(0,), padding_option="zero"))
 
     for i_v in range(tl.cdiv(V, BV)):
         p_v = tl.make_block_ptr(
@@ -87,8 +95,8 @@ def recompute_w_u_fwd_gdn_kernel(
             b_u = tl.dot(b_Ab, b_v, allow_tf32=False)
             tl.store(p_u, b_u.to(p_u.dtype.element_ty))
         else:
-            b_v = tl.load(p_v, boundary_check=(0, 1))
-            b_vb = (b_v * b_beta[:, None]).to(b_v.dtype)
+            b_v = tl.load(p_v, boundary_check=(0, 1), padding_option="zero")
+            b_vb = (b_v.to(tl.float32) * b_beta[:, None]).to(b_v.dtype)
             b_u = tl.dot(b_A, b_vb, allow_tf32=False)
             tl.store(p_u, b_u.to(p_u.dtype.element_ty), boundary_check=(0, 1))
     for i_k in range(tl.cdiv(K, BK)):
@@ -106,8 +114,8 @@ def recompute_w_u_fwd_gdn_kernel(
             b_w = tl.dot(b_Ab, b_kg)
             tl.store(p_w, b_w.to(p_w.dtype.element_ty))
         else:
-            b_k = tl.load(p_k, boundary_check=(0, 1))
-            b_kb = (b_k * b_beta[:, None] * b_g[:, None]).to(b_k.dtype)
+            b_k = tl.load(p_k, boundary_check=(0, 1), padding_option="zero")
+            b_kb = (b_k.to(tl.float32) * b_beta[:, None] * b_g[:, None]).to(b_k.dtype)
             b_w = tl.dot(b_A, b_kb)
             tl.store(p_w, b_w.to(p_w.dtype.element_ty), boundary_check=(0, 1))
 
@@ -136,15 +144,22 @@ def recompute_w_u_fwd_gdn_kernel_head_first(
         A + (bos * H + i_h) * BT, (Tloc, BT), (H * BT, 1),
         (i_t * BT, 0), (BT, BT), (1, 0),
     )
-    EXACT: tl.constexpr = FULL_CHUNK and K % BK == 0 and V % BV == 0
+    EXACT: tl.constexpr = (
+        FULL_CHUNK and K % BK == 0 and V % BV == 0
+        and A.dtype.element_ty == tl.bfloat16
+        and k.dtype.element_ty == tl.bfloat16 and v.dtype.element_ty == tl.bfloat16
+    )
     if EXACT:
-        b_beta = tl.load(p_beta)
+        b_beta = tl.load(p_beta).to(tl.float32)
         b_g = tl.exp(tl.load(p_g))
         b_Ab = (tl.load(p_A) * b_beta[None, :]).to(tl.bfloat16)
     else:
-        b_beta = tl.load(p_beta, boundary_check=(0,))
-        b_g = tl.exp(tl.load(p_g, boundary_check=(0,)))
-        b_Ab = (tl.load(p_A, boundary_check=(0, 1)) * b_beta[None, :]).to(tl.bfloat16)
+        b_beta = tl.load(p_beta, boundary_check=(0,), padding_option="zero").to(tl.float32)
+        b_g = tl.exp(tl.load(p_g, boundary_check=(0,), padding_option="zero"))
+        b_A = tl.load(p_A, boundary_check=(0, 1), padding_option="zero")
+        valid_columns = i_t * BT + tl.arange(0, BT) < Tloc
+        b_A = tl.where(valid_columns[None, :], b_A, 0)
+        b_Ab = (b_A * b_beta[None, :]).to(tl.bfloat16)
 
     p_v = tl.make_block_ptr(
         v + (bos * H + i_h) * V, (Tloc, V), (H * V, 1),
@@ -159,7 +174,7 @@ def recompute_w_u_fwd_gdn_kernel_head_first(
         b_u = tl.dot(b_Ab, b_v, allow_tf32=False)
         tl.store(p_u, b_u.to(p_u.dtype.element_ty))
     else:
-        b_v = tl.load(p_v, boundary_check=(0, 1))
+        b_v = tl.load(p_v, boundary_check=(0, 1), padding_option="zero")
         b_u = tl.dot(b_Ab, b_v, allow_tf32=False)
         tl.store(p_u, b_u.to(p_u.dtype.element_ty), boundary_check=(0, 1))
     p_k = tl.make_block_ptr(
@@ -176,7 +191,7 @@ def recompute_w_u_fwd_gdn_kernel_head_first(
         b_w = tl.dot(b_Ab, b_kg)
         tl.store(p_w, b_w.to(p_w.dtype.element_ty))
     else:
-        b_k = tl.load(p_k, boundary_check=(0, 1))
+        b_k = tl.load(p_k, boundary_check=(0, 1), padding_option="zero")
         b_kg = (b_k * b_g[:, None]).to(b_k.dtype)
         b_w = tl.dot(b_Ab, b_kg)
         tl.store(p_w, b_w.to(p_w.dtype.element_ty), boundary_check=(0, 1))
@@ -204,6 +219,8 @@ def recompute_w_u_fwd_gdn(
     B, T, Hg, K, V = *k.shape, v.shape[-1]
     H = v.shape[-2]
     BT = A.shape[-1]
+    if cu_seqlens is not None and B != 1:
+        raise ValueError("variable-length layout requires k/v batch size B=1")
     if H % Hg:
         raise ValueError("v heads must be divisible by k heads")
 
