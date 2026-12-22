@@ -134,6 +134,45 @@ def test_rejects_unsupported_inputs() -> None:
         hc_mix_stats_sinkhorn_bf16x3(x.float(), weight_parts, scale, base, 20, 1e-6, 1e-6)
     with pytest.raises(AssertionError):
         hc_mix_stats_sinkhorn_bf16x3(x, weight_parts[:2], scale, base, 20, 1e-6, 1e-6)
+    with pytest.raises(AssertionError):
+        hc_mix_stats_sinkhorn_bf16x3(x, weight_parts, scale[:2], base, 20, 1e-6, 1e-6)
+    with pytest.raises(AssertionError):
+        hc_mix_stats_sinkhorn_bf16x3(x, weight_parts, scale, base[:23], 20, 1e-6, 1e-6)
+    with pytest.raises(AssertionError):
+        hc_mix_stats_sinkhorn_bf16x3(x, weight_parts, scale, base, 0, 1e-6, 1e-6)
+    with pytest.raises(AssertionError):
+        hc_mix_stats_sinkhorn_bf16x3(x.T, weight_parts, scale, base, 20, 1e-6, 1e-6)
+
+    x_zero_k = torch.zeros((64, 0), dtype=torch.bfloat16)
+    parts_zero_k = [
+        torch.zeros((24, 0), dtype=torch.bfloat16) for _ in range(3)
+    ]
+    with pytest.raises(AssertionError):
+        hc_mix_stats_sinkhorn_bf16x3(
+            x_zero_k, parts_zero_k, scale, base, 20, 1e-6, 1e-6
+        )
+
+
+@GPU_REQUIRED
+def test_rejects_cross_device_tensors() -> None:
+    x = torch.zeros((64, 1024), device="cuda", dtype=torch.bfloat16)
+    weight_parts = [
+        torch.zeros((24, 1024), device="cuda", dtype=torch.bfloat16) for _ in range(3)
+    ]
+    scale_cpu = torch.ones((3,), dtype=torch.float32)
+    base_cpu = torch.zeros((24,), dtype=torch.float32)
+    weight_parts_cpu = [
+        torch.zeros((24, 1024), dtype=torch.bfloat16) for _ in range(3)
+    ]
+
+    with pytest.raises(AssertionError):
+        hc_mix_stats_sinkhorn_bf16x3(
+            x, weight_parts, scale_cpu, base_cpu, 20, 1e-6, 1e-6
+        )
+    with pytest.raises(AssertionError):
+        hc_mix_stats_sinkhorn_bf16x3(
+            x, weight_parts_cpu, scale_cpu, base_cpu, 20, 1e-6, 1e-6
+        )
 
 
 @GPU_REQUIRED

@@ -48,7 +48,7 @@ def _project(
     BN: tl.constexpr,
 ):
     pid = tl.program_id(0)
-    rows = pid * BM + tl.arange(0, BM)
+    rows = pid * BM + tl.arange(0, BM).to(tl.int64)
     cols = tl.arange(0, BN)
     row_mask = rows < M
     col_mask = cols < 24
@@ -92,7 +92,7 @@ def _sinkhorn(
     ITERS: tl.constexpr,
     EPS: tl.constexpr,
 ):
-    row = tl.program_id(0)
+    row = tl.program_id(0).to(tl.int64)
     if row >= M:
         return
     j = tl.arange(0, HC)
@@ -142,13 +142,19 @@ def hc_mix_stats_sinkhorn_bf16x3(
     assert hc_mult == _HC
     assert sinkhorn_iters >= 1
     m, k = x.shape
+    assert k > 0
     assert k % _BK == 0
     assert len(weight_parts) == 3
     assert all(
-        w.shape == (_MIX, k) and w.dtype == torch.bfloat16 and w.is_contiguous()
+        w.shape == (_MIX, k)
+        and w.dtype == torch.bfloat16
+        and w.is_contiguous()
+        and w.device == x.device
         for w in weight_parts
     )
     assert scale.dtype == torch.float32 and base.dtype == torch.float32
+    assert scale.shape == (3,) and base.shape == (_MIX,)
+    assert scale.device == x.device and base.device == x.device
     scale = scale.contiguous()
     base = base.contiguous()
     dev = x.device

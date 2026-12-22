@@ -36,17 +36,19 @@ rms_eps, hc_eps, hc_mult=4)` is the Triton implementation of the DeepSeek-V4.1
 prefill mix stats, aligned with the SGLang / lightop call of the same name:
 
 - `x`: contiguous BF16 `[M, hc_mult * hidden]`, with `hc_mult * hidden` a
-  multiple of 128.
+  positive multiple of 128.
 - `weight_parts`: three contiguous BF16 `[24, hc_mult * hidden]` tensors, the
-  compensated high/mid/low parts of the FP32 projection weight.
-- `scale`: FP32 `[3]`; `base`: FP32 `[24]`.
+  compensated high/mid/low parts of the FP32 projection weight, on the same
+  device as `x`.
+- `scale`: FP32 `[3]`; `base`: FP32 `[24]`, on the same device as `x`.
 - `hc_mult` must be 4.
 
 Returns FP32 `pre [M, hc_mult]`, `post [M, hc_mult]` and
 `comb [M, hc_mult, hc_mult]`. One K loop reads `x` once, accumulates the three
 bf16 parts with three `tl.dot` calls over the same operand tile, and keeps the
 row sum of squares on that same load; sinkhorn then runs on the single
-`[M, 24]` mix. Tile `BM=64, BK=128, BN=32, 4 warps, 2 stages`.
+`[M, 24]` mix. Tile `BM=64, BK=128, BN=32, 4 warps, 2 stages`. Row offsets are
+computed in int64, so `M * K` may exceed `2**31` without wrapping.
 
 Measured on BW1100 / gfx938 at `M=4096, K=20480`: 0.362 ms for the projection
 and 0.411 ms including sinkhorn, against ~1.0 ms for the sliced lightop
