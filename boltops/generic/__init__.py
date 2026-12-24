@@ -13,7 +13,19 @@ still works without Triton installed (it is an optional dependency).
 
 from __future__ import annotations
 
+from typing import Optional
+
 import torch
+
+
+def accumulate_embedding_wgrad(
+    ids: torch.Tensor, grad: torch.Tensor, main_grad: torch.Tensor
+) -> None:
+    """Accumulate into ``main_grad`` in place; requires ``can_accumulate_embedding_wgrad``."""
+    from boltops.generic.triton.embedding_wgrad import accumulate_embedding_wgrad as impl
+
+    return impl(ids, grad, main_grad)
+
 
 def attn_res(
     prefix: torch.Tensor,
@@ -27,6 +39,113 @@ def attn_res(
     from boltops.generic.triton.attn_res import attn_res as impl
 
     return impl(prefix, blocks, norm_weight, qk_weight, num_blocks, eps)
+
+
+def can_accumulate_embedding_wgrad(
+    ids: torch.Tensor, grad: torch.Tensor, main_grad: torch.Tensor
+) -> bool:
+    """Return whether the Megatron-compatible Triton path supports these tensors."""
+    try:
+        from boltops.generic.triton.embedding_wgrad import can_accumulate_embedding_wgrad as impl
+    except ImportError:
+        return False
+
+    return impl(ids, grad, main_grad)
+
+
+def fused_indices_to_multihot(
+    indices: torch.Tensor, probs_indices: torch.Tensor, num_of_local_experts: int
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Convert MoE top-k IDs and probabilities to local multihot routing and probabilities."""
+    from boltops.generic.triton.indices_converter import fused_indices_to_multihot as impl
+
+    return impl(indices, probs_indices, num_of_local_experts)
+
+
+def fused_mla_rope_inplace(
+    t: torch.Tensor,
+    cos: torch.Tensor,
+    sin: torch.Tensor,
+    nope_dim: int,
+    emb_dim: int,
+    cu_seqlens_q: Optional[torch.Tensor] = None,
+    cp_rank: int = 0,
+    cp_size: int = 1,
+    rotary_interleaved: bool = False,
+    inverse: bool = False,
+    remove_interleaving: bool = False,
+    position_ids: Optional[torch.Tensor] = None,
+) -> torch.Tensor:
+    """Apply RoPE to the trailing ``emb_dim`` elements in place, with autograd."""
+    from boltops.generic.triton.mla_rope import fused_mla_rope_inplace as impl
+
+    return impl(
+        t, cos, sin, nope_dim, emb_dim, cu_seqlens_q, cp_rank, cp_size,
+        rotary_interleaved, inverse, remove_interleaving, position_ids,
+    )
+
+
+def indices_to_multihot_fwd(
+    indices: torch.Tensor, probs_indices: torch.Tensor, num_of_local_experts: int
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Return the routing mask, multihot probabilities, and an opaque backward map."""
+    from boltops.generic.triton.indices_converter import indices_to_multihot_fwd as impl
+
+    return impl(indices, probs_indices, num_of_local_experts)
+
+
+def indices_to_multihot_bwd(
+    grad_probs_in_multihot: torch.Tensor, route_map: torch.Tensor, topk: int
+) -> torch.Tensor:
+    """Gather probability gradients using the forward's opaque map and original ``topk``."""
+    from boltops.generic.triton.indices_converter import indices_to_multihot_bwd as impl
+
+    return impl(grad_probs_in_multihot, route_map, topk)
+
+
+def mla_rope_fwd_inplace(
+    t: torch.Tensor,
+    cos: torch.Tensor,
+    sin: torch.Tensor,
+    nope_dim: int,
+    emb_dim: int,
+    cu_seqlens_q: Optional[torch.Tensor] = None,
+    cp_rank: int = 0,
+    cp_size: int = 1,
+    rotary_interleaved: bool = False,
+    inverse: bool = False,
+    remove_interleaving: bool = False,
+    position_ids: Optional[torch.Tensor] = None,
+) -> torch.Tensor:
+    """Apply MLA RoPE in place, without creating an autograd node."""
+    from boltops.generic.triton.mla_rope import mla_rope_fwd_inplace as impl
+
+    return impl(
+        t, cos, sin, nope_dim, emb_dim, cu_seqlens_q, cp_rank, cp_size,
+        rotary_interleaved, inverse, remove_interleaving, position_ids,
+    )
+
+
+def mla_rope_bwd_inplace(
+    grad: torch.Tensor,
+    cos: torch.Tensor,
+    sin: torch.Tensor,
+    nope_dim: int,
+    emb_dim: int,
+    cu_seqlens_q: Optional[torch.Tensor] = None,
+    cp_rank: int = 0,
+    cp_size: int = 1,
+    inverse: bool = False,
+    remove_interleaving: bool = False,
+    position_ids: Optional[torch.Tensor] = None,
+) -> torch.Tensor:
+    """Apply the input gradient transform; pass private storage for ``grad`` if shared."""
+    from boltops.generic.triton.mla_rope import mla_rope_bwd_inplace as impl
+
+    return impl(
+        grad, cos, sin, nope_dim, emb_dim, cu_seqlens_q, cp_rank, cp_size,
+        inverse, remove_interleaving, position_ids,
+    )
 
 
 def hc_combine_norm(
@@ -172,13 +291,21 @@ def __getattr__(name: str):
 
 
 __all__ = [
+    "accumulate_embedding_wgrad",
     "attn_res",
+    "can_accumulate_embedding_wgrad",
     "causal_conv1d_fn",
     "causal_conv1d_update",
+    "fused_indices_to_multihot",
     "fused_mamba_state_scatter_with_mask",
+    "fused_mla_rope_inplace",
     "hc_combine_and_mix",
     "hc_combine_norm",
     "hc_mix",
+    "indices_to_multihot_bwd",
+    "indices_to_multihot_fwd",
+    "mla_rope_bwd_inplace",
+    "mla_rope_fwd_inplace",
     "swiglu_bwd",
     "swiglu_fwd",
 ]
