@@ -42,10 +42,14 @@ pip install -e ".[all]"             # Triton + TileLang
 
 ```python
 from boltops.generic import (
+    accumulate_embedding_wgrad,
     attn_res,
+    can_accumulate_embedding_wgrad,
     causal_conv1d_fn,
     causal_conv1d_update,
+    fused_indices_to_multihot,
     fused_mamba_state_scatter_with_mask,
+    fused_mla_rope_inplace,
     hc_combine_and_mix,
     hc_combine_norm,
     hc_mix,
@@ -135,6 +139,8 @@ w, u, qg, kg = recompute_w_u_fwd_kda(k=k, v=v, beta=beta, A=A, gk=gk)
 
 fused_mamba_state_scatter_with_mask(dst, src, dst_indices_raw, step_indices_raw)
 
+q_rot = fused_mla_rope_inplace(q, cos, sin, nope_dim, emb_dim)
+
 out = fused_experts(hidden_states, w1, w2, topk_weights, topk_ids)
 
 moe_activation(activated, ffn1_out, activation="silu")
@@ -179,7 +185,7 @@ from boltops.generic.triton.attn_res import attn_res as triton_impl
 
 | 算子类别                                                                            | 接口名                                                                                                                                                                                                                                    | DSLs                | 维护者                                           | 出厂后端                         | 介绍和文档                                                                                              |
 | ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- | --------------------------------------------- | ---------------------------- | -------------------------------------------------------------------------------------------------- |
-| Generic                                                                         | `attn_res` `fused_mamba_state_scatter_with_mask`<br>`causal_conv1d_fn`<br>`causal_conv1d_update`<br>`hc_combine_norm` `hc_combine_and_mix` `hc_mix`<br>`swiglu_fwd` `swiglu_bwd`                                                                                                                                     | Triton ✅ TileLang ❌ | Triton @all                                   | Triton                       | [docs](docs/ops/generic/generic.md)                                                                |
+| Generic                                                                         | `attn_res` `fused_mamba_state_scatter_with_mask`<br>`causal_conv1d_fn`<br>`causal_conv1d_update`<br>`hc_combine_norm` `hc_combine_and_mix` `hc_mix`<br>`swiglu_fwd` `swiglu_bwd`<br>`accumulate_embedding_wgrad` `can_accumulate_embedding_wgrad`<br>`fused_indices_to_multihot` `fused_mla_rope_inplace`<br>`indices_to_multihot_fwd` `indices_to_multihot_bwd` `mla_rope_fwd_inplace` `mla_rope_bwd_inplace` | Triton ✅ TileLang ❌ | Triton @all                                   | Triton                       | [docs](docs/ops/generic/generic.md)                                                                |
 | FLA/KDA 系列                                                                      | `chunk_gla_fwd_o_gk` `chunk_kda_fwd_intra` `chunk_kda_fwd_intra_token_parallel` `fused_kda_gate` `fused_kda_gate_chunk_cumsum` `fused_recurrent_kda` `fused_recurrent_kda_fwd` `fused_recurrent_kda_packed_decode` `recompute_w_u_fwd` | Triton ✅ TileLang ❌ | Triton @liji                                  | Triton                       | [docs](docs/ops/fla/kda.md)                                                                        |
 | FLA/GDN 系列                                                                      |                                                                                                                                                                                                                                        |                     | Triton @liji<br />TileLang @huangteng |                              |                                                                                                    |
 | MoE 系列                                                                          | `fused_experts` `moe_activation`                                                                                                                                                                                                       | Triton ✅ TileLang ❌ | Triton @zhenxin TileLang @xxx                 | Triton（`fused_experts` 混合策略） | [文档](docs/ops/fused_moe/fused_moe.md) [性能实测](docs/ops/fused_moe/performance_report.md) [调参指南](boltops/tools/fused_moe_triton_tune/tune_moe_triton_user_guide.md) |

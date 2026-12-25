@@ -2,17 +2,22 @@
 
 Generic 用于归类不属于 Gemm、MoE、KDA 等专用系列的通用融合算子。目前包含
 注意力残差融合、HyperConnection 残差更新与多流混合、带 mask 的 Mamba state
-scatter、causal conv1d（fwd + update，统一入口 + SGLang/vLLM 双 port），以及
-训练用 SwiGLU（前向和反向）。
+scatter、causal conv1d（fwd + update，统一入口 + SGLang/vLLM 双 port）、
+训练用 SwiGLU（前向和反向）、embedding wgrad、MoE top-k indices 到
+multihot 的转换和 MLA RoPE 原地旋转。
 
 公开 API 统一从 `boltops.generic` 导入：
 
 ```python
 from boltops.generic import (
+    accumulate_embedding_wgrad,
     attn_res,
+    can_accumulate_embedding_wgrad,
     causal_conv1d_fn,
     causal_conv1d_update,
+    fused_indices_to_multihot,
     fused_mamba_state_scatter_with_mask,
+    fused_mla_rope_inplace,
     hc_combine_and_mix,
     hc_combine_norm,
     hc_mix,
@@ -25,8 +30,11 @@ from boltops.generic import (
 
 | 公开 API | 功能 | 公开包 | 实现 | 详细文档 |
 | --- | --- | --- | --- | --- |
+| `accumulate_embedding_wgrad` / `can_accumulate_embedding_wgrad` | 与 Megatron-LM 接口一致的 embedding 权重梯度原地累加 | `boltops.generic` | Triton | [Embedding wgrad](embedding_wgrad.md) |
 | `attn_res` | 对 prefix 与多路 residual 做 RMSNorm、softmax 打分和加权融合 | `boltops.generic` | Triton | [注意力残差](attn_res.md) |
+| `fused_indices_to_multihot` / `indices_to_multihot_fwd` / `indices_to_multihot_bwd` | 与 Megatron-LM 接口一致的 MoE 本地路由转换，支持概率反向传播 | `boltops.generic` | Triton | [Indices to multihot](indices_converter.md) |
 | `fused_mamba_state_scatter_with_mask` | 按目标索引和 step mask 更新 Mamba state cache | `boltops.generic` | Triton | [Mamba state scatter](mamba_state_scatter.md) |
+| `fused_mla_rope_inplace` / `mla_rope_fwd_inplace` / `mla_rope_bwd_inplace` | 与 Megatron-LM 接口一致的 MLA rotary 尾部原地旋转，支持反向 | `boltops.generic` | Triton | [MLA RoPE](mla_rope.md) |
 | `causal_conv1d_fn` | varlen 连续批处理的 causal depthwise conv1d（extend/prefill），自动路由 SGLang/vLLM port | `boltops.generic` | Triton | [causal conv1d](causal_conv1d.md) |
 | `causal_conv1d_update` | decode 单步的 causal conv1d + state 更新，自动路由 SGLang/vLLM port | `boltops.generic` | Triton | [causal conv1d](causal_conv1d.md) |
 | `hc_combine_norm` | 门控残差更新 + 分组 Gemma RMSNorm，返回残差和归一化结果 | `boltops.generic` | Triton | [HC Combine](hc_combine.md) |
@@ -60,6 +68,9 @@ pytest -q test/test_generic_mamba_state_scatter.py
 pytest -q test/test_generic_causal_conv1d.py
 pytest -q test/test_generic_hc_combine_norm.py
 pytest -q test/test_generic_hc_combine_mix.py
+pytest -q test/test_generic_embedding_wgrad.py
+pytest -q test/test_generic_indices_converter.py
+pytest -q test/test_generic_mla_rope.py
 
 # 各算子的 benchmark case
 pytest -q test/test_generic_attn_res.py --bench -s
@@ -67,6 +78,9 @@ pytest -q test/test_generic_mamba_state_scatter.py --bench -s
 pytest -q test/test_generic_causal_conv1d.py --bench -s
 pytest -q test/test_generic_hc_combine_norm.py --bench -s
 pytest -q test/test_generic_hc_combine_mix.py --bench -s
+pytest -q test/test_generic_embedding_wgrad.py --bench -s
+pytest -q test/test_generic_indices_converter.py --bench -s
+pytest -q test/test_generic_mla_rope.py --bench -s -m bench
 ```
 
 各算子的数学语义、参数约束、典型 shape、溯源及 benchmark shape 见上表中的
