@@ -16,11 +16,19 @@ from boltops.fused_moe import (
     normalize_moe_activation,
 )
 from boltops.generic import (
+    accumulate_embedding_wgrad,
     attn_res,
+    can_accumulate_embedding_wgrad,
+    fused_indices_to_multihot,
     fused_mamba_state_scatter_with_mask,
+    fused_mla_rope_inplace,
     hc_combine_and_mix,
     hc_combine_norm,
     hc_mix,
+    indices_to_multihot_bwd,
+    indices_to_multihot_fwd,
+    mla_rope_bwd_inplace,
+    mla_rope_fwd_inplace,
     swiglu_bwd,
     swiglu_fwd,
 )
@@ -114,7 +122,10 @@ def test_version():
 
 
 def test_operator_package_exports():
+    assert callable(accumulate_embedding_wgrad)
     assert callable(attn_res)
+    assert callable(can_accumulate_embedding_wgrad)
+    assert callable(fused_indices_to_multihot)
     assert callable(hc_combine_and_mix)
     assert callable(hc_combine_norm)
     assert callable(hc_mix)
@@ -128,6 +139,11 @@ def test_operator_package_exports():
     assert callable(tilelang_qsa_mqa_decode)
     assert callable(tilelang_qsa_mqa_prefill)
     assert callable(fused_mamba_state_scatter_with_mask)
+    assert callable(fused_mla_rope_inplace)
+    assert callable(indices_to_multihot_bwd)
+    assert callable(indices_to_multihot_fwd)
+    assert callable(mla_rope_bwd_inplace)
+    assert callable(mla_rope_fwd_inplace)
     assert callable(recompute_w_u_fwd_kda)
     assert callable(recompute_w_u_fwd_gdn)
     assert callable(fused_experts)
